@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import TeamRosterManager, { type TeamRosterPlayer } from "@/components/teams/TeamRosterManager";
 import TeamEditForm from "@/components/teams/TeamEditForm";
 import { createClient } from "@/lib/supabase/server";
@@ -34,13 +34,14 @@ export default async function TeamDetailsPage({
   }
 
   const supabase = await createClient();
-  const [{ data: teamData, error: teamError }, { data: rosterData }, { data: { user } }] = await Promise.all([
-    supabase.from("teams").select("*").eq("id", params.teamId).maybeSingle(),
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const [{ data: teamData, error: teamError }, { data: rosterData }] = await Promise.all([
+    supabase.from("teams").select("*").eq("id", params.teamId).eq("owner_id", user.id).maybeSingle(),
     supabase
       .from("team_players")
       .select("team_id, player_id, is_captain, players(id, full_name, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
       .eq("team_id", params.teamId),
-    supabase.auth.getUser(),
   ]);
 
   if (teamError || !teamData) notFound();
@@ -59,7 +60,7 @@ export default async function TeamDetailsPage({
     .filter((player): player is TeamRosterPlayer => player !== null)
     .sort((a, b) => (a.jersey_number ?? Number.MAX_SAFE_INTEGER) - (b.jersey_number ?? Number.MAX_SAFE_INTEGER));
   const captain = roster.find((player) => player.is_captain);
-  const isOwner = user?.id === team.owner_id;
+  const isOwner = user.id === team.owner_id;
 
   return (
     <div className="space-y-8">
@@ -89,7 +90,7 @@ export default async function TeamDetailsPage({
         </div>
       </section>
 
-      <TeamRosterManager teamId={team.id} ownerId={isOwner ? user!.id : null} players={roster} />
+      <TeamRosterManager teamId={team.id} ownerId={isOwner ? user.id : null} players={roster} />
     </div>
   );
 }

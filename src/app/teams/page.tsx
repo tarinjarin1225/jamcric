@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 interface TeamRecord {
@@ -12,18 +13,19 @@ interface TeamRecord {
   team_players?: { count: number }[] | null;
 }
 
-async function getTeams(): Promise<{ teams: TeamRecord[]; error: string | null }> {
+async function getTeams(userId: string): Promise<{ teams: TeamRecord[]; error: string | null }> {
   try {
     const supabase = await createClient();
     const withPlayerCount = await supabase
       .from("teams")
-      .select("*, team_players(count)");
+      .select("*, team_players(count)")
+      .eq("owner_id", userId);
 
     if (!withPlayerCount.error) {
       return { teams: (withPlayerCount.data ?? []) as TeamRecord[], error: null };
     }
 
-    const fallback = await supabase.from("teams").select("*");
+    const fallback = await supabase.from("teams").select("*").eq("owner_id", userId);
     if (fallback.error) {
       return { teams: [], error: fallback.error.message };
     }
@@ -42,7 +44,10 @@ function playerCount(team: TeamRecord) {
 }
 
 export default async function TeamsPage() {
-  const { teams, error } = await getTeams();
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const { teams, error } = await getTeams(user.id);
 
   return (
     <section className="space-y-6">

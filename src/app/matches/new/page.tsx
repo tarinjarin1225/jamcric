@@ -20,6 +20,7 @@ export default async function NewMatchPage({ searchParams }: { searchParams: { t
   const { data, error } = await supabase
     .from("teams")
     .select("id, name, short_name")
+    .eq("owner_id", user.id)
     .order("name", { ascending: true });
   const teams = (data ?? []) as AvailableTeam[];
   const initialTheme: OverlayThemeId = overlayThemes.find((theme) => theme.id === searchParams.theme)?.id ?? "broadcast_blue";

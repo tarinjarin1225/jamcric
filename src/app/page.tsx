@@ -1,26 +1,17 @@
 import Link from "next/link";
 import { overlayThemes } from "@/lib/overlayThemes";
+import { createClient } from "@/lib/supabase/server";
 
-const matches = [
-  {
-    id: "demo-match-1",
-    status: "LIVE",
-    home: "KKR",
-    away: "Sylhet Legend",
-    format: "Tape Ball • 14 Overs",
-    venue: "Kalapathor",
-    score: "KKR 142/2",
-    overs: "10.4 ov",
-  },
-  {
-    id: "demo-match-2",
-    status: "UPCOMING",
-    home: "Victory Titans",
-    away: "Team Falcon",
-    format: "Leather Ball • 20 Overs",
-    venue: "Baluchor Tiger Mat",
-  },
-];
+interface HomeMatchPreview {
+  id: string;
+  status: string;
+  home: string;
+  away: string;
+  format: string;
+  venue: string;
+  score?: string;
+  overs?: string;
+}
 
 function ArrowIcon() {
   return (
@@ -30,7 +21,39 @@ function ArrowIcon() {
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  let matches: HomeMatchPreview[] = [];
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    try {
+      const supabase = await createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data } = await supabase.from("matches")
+          .select("id, status, cricket_format, total_overs, balls_per_over, venue, team_a:teams!team_a_id(name, short_name), team_b:teams!team_b_id(name, short_name), innings(total_runs, wickets, legal_balls)")
+          .eq("created_by", user.id)
+          .order("match_date", { ascending: false })
+          .limit(2);
+        matches = (data ?? []).map((match) => {
+          const teamA = Array.isArray(match.team_a) ? match.team_a[0] : match.team_a;
+          const teamB = Array.isArray(match.team_b) ? match.team_b[0] : match.team_b;
+          const innings = Array.isArray(match.innings) ? match.innings[0] : null;
+          const ballsPerOver = Math.max(match.balls_per_over ?? 6, 1);
+          return {
+            id: match.id,
+            status: match.status === "live" ? "LIVE" : match.status === "scheduled" ? "UPCOMING" : match.status.toUpperCase(),
+            home: teamA?.short_name || teamA?.name || "Team A",
+            away: teamB?.short_name || teamB?.name || "Team B",
+            format: `${match.cricket_format} • ${match.total_overs} Overs`,
+            venue: match.venue || "Venue to be announced",
+            score: innings ? `${teamA?.short_name || teamA?.name || "Batting"} ${innings.total_runs}/${innings.wickets}` : undefined,
+            overs: innings ? `${Math.floor(innings.legal_balls / ballsPerOver)}.${innings.legal_balls % ballsPerOver} ov` : undefined,
+          };
+        });
+      }
+    } catch {
+      matches = [];
+    }
+  }
   return (
     <div className="space-y-14 sm:space-y-20">
       <section className="relative isolate overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#111d32] via-[#0d1729] to-[#0b1120] px-5 py-12 sm:px-10 sm:py-16 lg:px-16 lg:py-20">

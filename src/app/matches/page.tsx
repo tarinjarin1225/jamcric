@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import MatchList, { type MatchListItem } from "@/components/matches/MatchList";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,9 +13,12 @@ export default async function MatchesPage() {
   }
 
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
   const { data, error } = await supabase
     .from("matches")
     .select("id, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, match_date, cricket_format, total_overs, status, result_summary")
+    .eq("created_by", user.id)
     .order("match_date", { ascending: false });
 
   const matches = (data ?? []) as unknown as MatchListItem[];

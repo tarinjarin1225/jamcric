@@ -53,6 +53,7 @@ interface OverlayInnings {
   wickets: number;
   legal_balls: number;
   target_runs: number | null;
+  is_completed?: boolean;
 }
 
 interface OverlayBallEvent {
@@ -61,12 +62,15 @@ interface OverlayBallEvent {
   over_number: number;
   ball_in_over: number;
   striker_id: string;
+  non_striker_id: string;
   bowler_id: string;
   runs_off_bat: number;
   extra_runs: number;
   extra_type: string | null;
   is_legal_delivery: boolean;
   is_wicket: boolean;
+  dismissal_type: string | null;
+  dismissed_player_id: string | null;
   is_deleted: boolean;
 }
 
@@ -109,6 +113,17 @@ interface PlayerLink {
 interface OverlayGraphicState {
   event: GraphicEvent;
   id: number;
+  phase: "is-entering" | "is-live" | "is-exiting";
+}
+
+interface LowerThirdData {
+  id: number;
+  phase: "is-entering" | "is-live" | "is-exiting";
+  heading: string;
+  name: string;
+  photo: string | null;
+  primary: string;
+  stats: Array<{ label: string; value: string }>;
 }
 
 function nestedPlayer(value: PlayerLink["players"]): PlayerRelation | null {
@@ -154,6 +169,10 @@ function shortName(team: OverlayTeam) {
   return team.short_name || team.name;
 }
 
+function battingTeamPlayer(playerId: string, teamA: OverlayTeam, teamB: OverlayTeam) {
+  return [...teamA.players, ...teamB.players].find((player) => player.id === playerId);
+}
+
 function triggerForEvent(event: OverlayBallEvent): GraphicEvent | null {
   if (event.is_wicket) return "WICKET";
   if (event.runs_off_bat === 4) return "FOUR";
@@ -164,20 +183,62 @@ function triggerForEvent(event: OverlayBallEvent): GraphicEvent | null {
 export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const [data, setData] = useState<OverlayState | null>(null);
   const [graphic, setGraphic] = useState<OverlayGraphicState | null>(null);
+  const [lowerThird, setLowerThird] = useState<LowerThirdData | null>(null);
   const seenBallEvents = useRef(new Set<string>());
   const initializedEvents = useRef(false);
   const lastTestEventTs = useRef<number | null>(null);
   const graphicTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const graphicPhaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lowerThirdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lowerThirdExitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lowerThirdSequence = useRef(0);
+  const seenPartnershipMilestones = useRef(new Set<string>());
+  const previousInningsStatus = useRef<{
+    id: string;
+    number: number;
+    completed: boolean;
+    battingTeamId: string;
+    runs: number;
+    wickets: number;
+    legalBalls: number;
+  } | null>(null);
   const graphicSequence = useRef(0);
 
   const triggerGraphic = useCallback((event: GraphicEvent, theme: string) => {
+    if (graphicTimer.current) clearTimeout(graphicTimer.current);
+    if (graphicPhaseTimer.current) clearTimeout(graphicPhaseTimer.current);
     graphicSequence.current += 1;
-    setGraphic({ event, id: graphicSequence.current });
+    const id = graphicSequence.current;
+    setGraphic({ event, id, phase: "is-entering" });
+    graphicPhaseTimer.current = setTimeout(() => {
+      setGraphic((current) => current?.id === id ? { ...current, phase: "is-live" } : current);
+    }, 900);
     if (theme === "royal_saffron" && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("jamcric:broadcast-event", { detail: { event } }));
     }
-    if (graphicTimer.current) clearTimeout(graphicTimer.current);
-    graphicTimer.current = setTimeout(() => setGraphic(null), 4_200);
+    graphicTimer.current = setTimeout(() => {
+      setGraphic((current) => current?.id === id ? { ...current, phase: "is-exiting" } : current);
+      graphicTimer.current = setTimeout(() => {
+        setGraphic((current) => current?.id === id ? null : current);
+      }, 620);
+    }, 3_550);
+  }, []);
+
+  const triggerLowerThird = useCallback((summary: Omit<LowerThirdData, "id" | "phase">) => {
+    if (lowerThirdTimer.current) clearTimeout(lowerThirdTimer.current);
+    if (lowerThirdExitTimer.current) clearTimeout(lowerThirdExitTimer.current);
+    lowerThirdSequence.current += 1;
+    const id = lowerThirdSequence.current;
+    setLowerThird({ ...summary, id, phase: "is-entering" });
+    window.setTimeout(() => {
+      setLowerThird((current) => current?.id === id ? { ...current, phase: "is-live" } : current);
+    }, 680);
+    lowerThirdTimer.current = setTimeout(() => {
+      setLowerThird((current) => current?.id === id ? { ...current, phase: "is-exiting" } : current);
+      lowerThirdExitTimer.current = setTimeout(() => {
+        setLowerThird((current) => current?.id === id ? null : current);
+      }, 480);
+    }, 6_000);
   }, []);
 
   const refreshData = useCallback(async (allowEventTriggers = true) => {
@@ -210,6 +271,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
     const teamA = buildTeam(match.team_a, rosterRows, squadRows);
     const teamB = buildTeam(match.team_b, rosterRows, squadRows);
     const events = (eventResult.data ?? []) as unknown as OverlayBallEvent[];
+    const activeBallEvents = activeEvents(events);
     const config = (configData ?? {
       match_id: matchId,
       theme: "broadcast_blue",
@@ -223,12 +285,107 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
       for (const event of events) seenBallEvents.current.add(event.id);
       initializedEvents.current = true;
     } else if (allowEventTriggers) {
-      for (const event of events) {
-        if (seenBallEvents.current.has(event.id)) continue;
-        seenBallEvents.current.add(event.id);
+      const newEvents = activeBallEvents.filter((event) => !seenBallEvents.current.has(event.id));
+      for (const event of events) seenBallEvents.current.add(event.id);
+      for (const event of newEvents) {
         const trigger = triggerForEvent(event);
         if (trigger) triggerGraphic(trigger, config.theme);
+
+        if (config.theme !== "royal_saffron" || !inningsData) continue;
+        const battingNow = event.dismissed_player_id || event.striker_id;
+        if (event.is_wicket) {
+          const dismissed = [...teamA.players, ...teamB.players].find((player) => player.id === battingNow);
+          const stats = battingRuns(activeBallEvents, battingNow);
+          const faced = activeBallEvents.filter((ball) => ball.striker_id === battingNow && ball.extra_type !== "wide");
+          const fours = faced.filter((ball) => ball.runs_off_bat === 4).length;
+          const sixes = faced.filter((ball) => ball.runs_off_bat === 6).length;
+          const strikeRate = stats.balls ? ((stats.runs / stats.balls) * 100).toFixed(1) : "0.0";
+          triggerLowerThird({
+            heading: "WICKET · INNINGS SUMMARY",
+            name: dismissed?.full_name ?? "Dismissed batter",
+            photo: dismissed?.avatar_url ?? null,
+            primary: `${stats.runs} (${stats.balls} balls)`,
+            stats: [{ label: "4s", value: String(fours) }, { label: "6s", value: String(sixes) }, { label: "STRIKE RATE", value: strikeRate }],
+          });
+          continue;
+        } else if (event.is_legal_delivery) {
+          const throughEvent = activeBallEvents.slice(0, activeBallEvents.findIndex((ball) => ball.id === event.id) + 1);
+          const legalThroughEvent = throughEvent.filter((ball) => ball.is_legal_delivery).length;
+          const player = [...teamA.players, ...teamB.players].find((entry) => entry.id === event.bowler_id);
+
+          if (legalThroughEvent > 0 && legalThroughEvent % Math.max(match.balls_per_over ?? 6, 1) === 0) {
+            const spell = throughEvent.filter((ball) => ball.bowler_id === event.bowler_id);
+            const legalSpellBalls = spell.filter((ball) => ball.is_legal_delivery).length;
+            const conceded = spell.reduce((sum, ball) => sum + ball.runs_off_bat + (["wide", "no_ball"].includes(ball.extra_type ?? "") ? ball.extra_runs : 0), 0);
+            const byOver = new Map<number, OverlayBallEvent[]>();
+            for (const ball of spell) byOver.set(ball.over_number, [...(byOver.get(ball.over_number) ?? []), ball]);
+            const maidens = Array.from(byOver.values()).filter((over) => over.filter((ball) => ball.is_legal_delivery).length >= Math.max(match.balls_per_over ?? 6, 1)
+              && over.reduce((sum, ball) => sum + ball.runs_off_bat + (["wide", "no_ball"].includes(ball.extra_type ?? "") ? ball.extra_runs : 0), 0) === 0).length;
+            const wicketsTaken = spell.filter((ball) => ball.is_wicket && !["run_out", "retired_hurt", "retired_out"].includes(ball.dismissal_type ?? "")).length;
+            const dots = spell.filter((ball) => ball.is_legal_delivery && ball.runs_off_bat === 0 && ball.extra_runs === 0).length;
+            const overs = overString(legalSpellBalls, Math.max(match.balls_per_over ?? 6, 1));
+            triggerLowerThird({
+              heading: "OVER COMPLETE · BOWLING SPELL",
+              name: player?.full_name ?? "Bowler",
+              photo: player?.avatar_url ?? null,
+              primary: `${wicketsTaken}-${conceded} (${overs} ov)`,
+              stats: [{ label: "MAIDENS", value: String(maidens) }, { label: "DOTS", value: String(dots) }, { label: "ECONOMY", value: legalSpellBalls ? (conceded * Math.max(match.balls_per_over ?? 6, 1) / legalSpellBalls).toFixed(2) : "0.00" }],
+            });
+            continue;
+          }
+
+          const throughIndex = activeBallEvents.findIndex((ball) => ball.id === event.id);
+          const previousBalls = activeBallEvents.slice(0, throughIndex);
+          const partnershipStart = previousBalls.map((ball) => ball.is_wicket).lastIndexOf(true) + 1;
+          const previousPartnership = previousBalls.slice(partnershipStart).reduce((sum, ball) => sum + ball.runs_off_bat + ball.extra_runs, 0);
+          const currentPartnership = activeBallEvents.slice(partnershipStart, throughIndex + 1).reduce((sum, ball) => sum + ball.runs_off_bat + ball.extra_runs, 0);
+          for (const milestone of [50, 100]) {
+            const key = `${inningsData.id}-${milestone}`;
+            if (previousPartnership < milestone && currentPartnership >= milestone && !seenPartnershipMilestones.current.has(key)) {
+              seenPartnershipMilestones.current.add(key);
+              const batters = [event.striker_id, event.non_striker_id].map((id) => battingTeamPlayer(id, teamA, teamB));
+              triggerLowerThird({
+                heading: `${milestone} RUN PARTNERSHIP`,
+                name: batters.map((batter) => batter?.full_name).filter(Boolean).join(" & ") || "Batting partnership",
+                photo: null,
+                primary: `${currentPartnership} runs together`,
+                stats: [{ label: "TEAM SCORE", value: String(activeBallEvents.slice(0, throughIndex + 1).reduce((sum, ball) => sum + ball.runs_off_bat + ball.extra_runs, 0)) }, { label: "OVERS", value: overString(legalThroughEvent, Math.max(match.balls_per_over ?? 6, 1)) }],
+              });
+              break;
+            }
+          }
+        }
       }
+    }
+
+    if (inningsData) {
+      const innings = inningsData as unknown as OverlayInnings;
+      const previous = previousInningsStatus.current;
+      const sameInningsCompleted = previous?.id === innings.id && !previous.completed && innings.is_completed;
+      const nextInningsStarted = previous !== null && innings.innings_number > previous.number;
+      if (allowEventTriggers && config.theme === "royal_saffron" && previous && (sameInningsCompleted || nextInningsStarted)) {
+        const battingTeamId = nextInningsStarted ? previous.battingTeamId : innings.batting_team_id;
+        const inningsTeam = battingTeamId === teamA.id ? teamA : teamB;
+        const finalRuns = nextInningsStarted ? previous.runs : innings.total_runs;
+        const finalWickets = nextInningsStarted ? previous.wickets : innings.wickets;
+        const finalLegalBalls = nextInningsStarted ? previous.legalBalls : innings.legal_balls;
+        triggerLowerThird({
+          heading: "INNINGS BREAK",
+          name: inningsTeam.name,
+          photo: inningsTeam.logo_url,
+          primary: `${finalRuns}/${finalWickets} final score`,
+          stats: [{ label: "OVERS", value: overString(finalLegalBalls, Math.max(match.balls_per_over ?? 6, 1)) }],
+        });
+      }
+      previousInningsStatus.current = {
+        id: innings.id,
+        number: innings.innings_number,
+        completed: innings.is_completed === true,
+        battingTeamId: innings.batting_team_id,
+        runs: innings.total_runs,
+        wickets: innings.wickets,
+        legalBalls: innings.legal_balls,
+      };
     }
 
     if (config.test_event && config.test_event_ts && config.test_event_ts !== lastTestEventTs.current) {
@@ -237,7 +394,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
     }
 
     setData({ match, innings: inningsData as unknown as OverlayInnings | null, teamA, teamB, events, config });
-  }, [matchId, triggerGraphic]);
+  }, [matchId, triggerGraphic, triggerLowerThird]);
 
   useEffect(() => {
     void refreshData(false);
@@ -253,6 +410,9 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
     return () => {
       window.clearInterval(pollId);
       if (graphicTimer.current) clearTimeout(graphicTimer.current);
+      if (graphicPhaseTimer.current) clearTimeout(graphicPhaseTimer.current);
+      if (lowerThirdTimer.current) clearTimeout(lowerThirdTimer.current);
+      if (lowerThirdExitTimer.current) clearTimeout(lowerThirdExitTimer.current);
       void supabase.removeChannel(channel);
     };
   }, [matchId, refreshData]);
@@ -286,7 +446,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const themeId: OverlayThemeId = config.theme === "modern_carbon" || config.theme === "royal_saffron" ? config.theme : "broadcast_blue";
 
   if (themeId === "royal_saffron") {
-    return <RoyalSaffronOverlay match={match} innings={innings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} graphic={graphic} />;
+    return <RoyalSaffronOverlay match={match} innings={innings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} graphic={graphic} lowerThird={lowerThird} />;
   }
 
   return (
@@ -299,7 +459,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   );
 }
 
-function RoyalSaffronOverlay({ match, innings, teamA, teamB, battingTeam, bowlingTeam, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, overEvents, allEvents, target, runsNeeded, ballsRemaining, crr, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, matchTitle, activeGraphic, showScoreBug, graphic }: {
+function RoyalSaffronOverlay({ match, innings, teamA, teamB, battingTeam, bowlingTeam, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, overEvents, allEvents, target, runsNeeded, ballsRemaining, crr, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, matchTitle, activeGraphic, showScoreBug, graphic, lowerThird }: {
   match: OverlayMatch;
   innings: OverlayInnings | null;
   teamA: OverlayTeam;
@@ -327,6 +487,7 @@ function RoyalSaffronOverlay({ match, innings, teamA, teamB, battingTeam, bowlin
   activeGraphic: GraphicMode;
   showScoreBug: boolean;
   graphic: OverlayGraphicState | null;
+  lowerThird: LowerThirdData | null;
 }) {
   const selectedSquad = activeGraphic === "team_a_squad" ? teamA : activeGraphic === "team_b_squad" ? teamB : null;
   const strikerStats = striker ? battingRuns(allEvents, striker.id) : { runs: 0, balls: 0 };
@@ -346,12 +507,17 @@ function RoyalSaffronOverlay({ match, innings, teamA, teamB, battingTeam, bowlin
         <div className="bc-bug__batters"><div className={`bc-bat ${striker ? "is-strike" : ""}`}><span className="bc-bat__name">{striker?.full_name ?? "—"}</span><b className="bc-bat__runs">{strikerStats.runs}<small>({strikerStats.balls})</small></b></div><div className="bc-bat"><span className="bc-bat__name">{nonStriker?.full_name ?? "—"}</span><b className="bc-bat__runs">{nonStrikerStats.runs}<small>({nonStrikerStats.balls})</small></b></div></div>
         <div className="bc-bug__tile"><b>{target === null ? "TOSS" : `TARGET ${target}`}</b><span>{target === null ? tossSummary.replace(/ won the toss.*$/i, "") : `NEED ${runsNeeded} OFF ${ballsRemaining}`}</span><small>CRR {crr} · EXTRAS {extras}</small></div>
         <div className="bc-bug__vs"><span>v {shortName(bowlingTeam)}</span><i className="bc-bug__logo" style={teamLogoStyle(bowlingTeam.logo_url)} /></div>
-        <div className="bc-bug__bowler"><div><strong className="bc-bowl__name">{bowler?.full_name.split(" ").slice(-1)[0] ?? "Bowler"}</strong><b className="bc-bowl__fig">{bowlerWickets}-{bowlerRuns}<small>{bowlerOvers}</small></b></div><div className="bc-bug__balls">{thisOver.map((event, index) => <span key={event?.id ?? index} className={`bc-ball ${!event ? "" : event.is_wicket ? "is-wicket" : event.runs_off_bat === 4 ? "is-four" : event.runs_off_bat === 6 ? "is-six" : event.extra_type === "wide" ? "is-wide" : event.runs_off_bat ? "is-run" : "is-dot"}`}>{event ? ballText(event) : ""}</span>)}</div></div>
+        <div className="bc-bug__bowler"><div className="bc-bug__bowler-stats"><strong className="bc-bowl__name">{bowler?.full_name.split(" ").slice(-1)[0] ?? "Bowler"}</strong><b className="bc-bowl__fig">{bowlerWickets}-{bowlerRuns}<small> ({bowlerOvers})</small></b></div><div className="bc-bug__balls">{thisOver.map((event, index) => <span key={event?.id ?? index} className={`bc-ball ${!event ? "" : event.is_wicket ? "is-wicket" : event.runs_off_bat === 4 ? "is-four" : event.runs_off_bat === 6 ? "is-six" : event.extra_type === "wide" ? "is-wide" : event.runs_off_bat ? "is-run" : "is-dot"}`}>{event ? ballText(event) : ""}</span>)}</div></div>
       </section>
       {target !== null && <div className="bc-target is-live"><b className="bc-target__label">TARGET {target}</b><span className="bc-target__text">NEED <b>{runsNeeded}</b> RUNS OFF {ballsRemaining} BALLS</span><i className="bc-target__progress" style={{ "--progress": `${target ? Math.min(runs / target, 1) : 0}` } as React.CSSProperties}/></div>}
-      <section className="bc-lt bc-lt--right is-live"><div className="bc-lt__tag">{match.cricket_format} · {match.total_overs} OVERS</div><div className="bc-lt__photo" style={teamLogoStyle(battingTeam.logo_url)}/><div className="bc-lt__name"><b>{matchTitle}</b><span>{match.venue || "LIVE CRICKET"}</span></div><div className="bc-lt__stats"><span><i>BATTING</i><b>{battingTeam.name}</b></span><span><i>VS</i><b>{bowlingTeam.name}</b></span></div></section>
     </>}
-    {graphic && <div key={graphic.id} className={`bc-event event-${graphic.event.toLowerCase()} is-entering`}><div className="bc-event__flash"/><div className="bc-event__burst"/><div className="bc-event__core"><div className="bc-event__word" aria-label={graphicWord}/></div><div className="bc-event__tape"><span className="bc-event__tape-text" aria-label={`${graphicPhrase} ${graphicPhrase} ${graphicPhrase}`}/></div></div>}
+    {lowerThird && <section key={lowerThird.id} className={`bc-lt bc-lt--right ${lowerThird.phase}`} aria-label={lowerThird.heading}>
+      <div className="bc-lt__tag">{lowerThird.heading}</div>
+      <div className="bc-lt__photo" style={teamLogoStyle(lowerThird.photo)} />
+      <div className="bc-lt__name"><b>{lowerThird.name}</b><strong className="bc-lt__big">{lowerThird.primary}</strong></div>
+      <div className="bc-lt__stats">{lowerThird.stats.map((stat) => <span key={stat.label}><i>{stat.label}</i><b>{stat.value}</b></span>)}</div>
+    </section>}
+    {graphic && <div key={graphic.id} className={`bc-event event-${graphic.event.toLowerCase()} ${graphic.phase}`}><div className="bc-event__flash"/><div className="bc-event__burst"/><div className="bc-event__core"><div className="bc-event__word" aria-label={graphicWord}/></div><div className="bc-event__tape"><span className="bc-event__tape-text" aria-label={`${graphicPhrase} ${graphicPhrase} ${graphicPhrase}`}/></div></div>}
   </div></main>;
 }
 

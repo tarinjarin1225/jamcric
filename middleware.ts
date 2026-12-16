@@ -2,6 +2,12 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
+  // Browser Sources do not carry a JamCric session. Keep every overlay URL
+  // public and avoid touching auth cookies for these read-only requests.
+  if (request.nextUrl.pathname.includes("/overlay")) {
+    return NextResponse.next({ request });
+  }
+
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
     !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY

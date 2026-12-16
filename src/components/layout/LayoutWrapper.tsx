@@ -8,7 +8,7 @@ import Navbar from "./Navbar";
 export default function LayoutWrapper({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
-  if (pathname.startsWith("/overlay")) {
+  if (pathname.includes("/overlay")) {
     return <>{children}</>;
   }
 

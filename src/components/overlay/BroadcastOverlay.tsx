@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { createPublicClient } from "@/lib/supabase/public";
 import PlayerAvatar from "@/components/common/PlayerAvatar";
 import type { OverlayThemeId } from "@/lib/overlayThemes";
 
@@ -181,7 +181,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   }, []);
 
   const refreshData = useCallback(async (allowEventTriggers = true) => {
-    const supabase = createClient();
+    const supabase = createPublicClient();
     const [{ data: matchData }, { data: inningsData }, { data: configData }] = await Promise.all([
       supabase.from("matches")
         .select("id, team_a_id, team_b_id, venue, match_date, cricket_format, total_overs, balls_per_over, toss_winner_id, toss_decision, rules_config, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url)")
@@ -241,7 +241,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
 
   useEffect(() => {
     void refreshData(false);
-    const supabase = createClient();
+    const supabase = createPublicClient();
     const channel = supabase.channel(`jamcric-overlay-${matchId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "matches", filter: `id=eq.${matchId}` }, () => { void refreshData(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "innings", filter: `match_id=eq.${matchId}` }, () => { void refreshData(); })

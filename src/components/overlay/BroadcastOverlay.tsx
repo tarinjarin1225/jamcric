@@ -274,7 +274,6 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const bowlerEvents = events.filter((event) => bowler && event.bowler_id === bowler.id);
   const bowlerRuns = bowlerEvents.reduce((sum, event) => sum + event.runs_off_bat + ((event.extra_type === "wide" || event.extra_type === "no_ball") ? event.extra_runs : 0), 0);
   const bowlerWickets = bowlerEvents.filter((event) => event.is_wicket).length;
-  const crr = legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00";
   const bowlerOvers = overString(bowlerEvents.filter((event) => event.is_legal_delivery).length, ballsPerOver);
   const tossWinner = match.toss_winner_id === teamA.id ? teamA : match.toss_winner_id === teamB.id ? teamB : null;
   const tossSummary = tossWinner ? `${shortName(tossWinner)} won the toss & chose to ${match.toss_decision === "bat" ? "bat" : "bowl"}` : "Toss details not set";
@@ -285,14 +284,13 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
     <main className={`jamcric-overlay-canvas${config.theme === "modern_carbon" ? " theme-modern-carbon" : " theme-broadcast-blue"}`} aria-label="JamCric broadcast graphics">
       {config.active_graphic === "vs_card" && <VsMatchCard match={match} teamA={teamA} teamB={teamB} matchTitle={matchTitle} />}
       {displaySquad && <TeamSquadGraphic team={displaySquad} matchTitle={matchTitle} tossSummary={tossSummary} />}
-      {config.active_graphic === "none" && config.show_score_bug !== false && <ScoreBug match={match} innings={innings} teamA={teamA} teamB={teamB} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} events={overEvents} allEvents={events} crr={crr} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} />}
+      {config.active_graphic === "none" && config.show_score_bug !== false && <ScoreBug innings={innings} teamA={teamA} teamB={teamB} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} events={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} />}
       {graphic && <BroadcastEventGraphic key={graphic.id} event={graphic.event} theme={config.theme === "modern_carbon" ? "modern_carbon" : "broadcast_blue"} />}
     </main>
   );
 }
 
-function ScoreBug({ match, innings, teamA, teamB, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, events, allEvents, crr, target, runsNeeded, ballsRemaining, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers }: {
-  match: OverlayMatch;
+function ScoreBug({ innings, teamA, teamB, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, events, allEvents, target, runsNeeded, ballsRemaining, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers }: {
   innings: OverlayInnings | null;
   teamA: OverlayTeam;
   teamB: OverlayTeam;
@@ -305,7 +303,6 @@ function ScoreBug({ match, innings, teamA, teamB, striker, nonStriker, bowler, r
   ballsPerOver: number;
   events: OverlayBallEvent[];
   allEvents: OverlayBallEvent[];
-  crr: string;
   target: number | null;
   runsNeeded: number | null;
   ballsRemaining: number;

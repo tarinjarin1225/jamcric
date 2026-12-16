@@ -306,7 +306,6 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     setError("");
     setNotice("");
     try {
-      const active = orderedEvents;
       const sequence = Math.max(0, ...events.map((event) => event.ball_sequence)) + 1;
       const legalBefore = totals.legal_balls;
       const isLegal = input.isLegal ?? true;

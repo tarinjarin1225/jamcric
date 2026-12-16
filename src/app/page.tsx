@@ -1,101 +1,144 @@
-import Image from "next/image";
+import Link from "next/link";
+
+const matches = [
+  {
+    id: "demo-match-1",
+    status: "LIVE",
+    home: "KKR",
+    away: "Sylhet Legend",
+    format: "Tape Ball • 14 Overs",
+    venue: "Kalapathor",
+    score: "KKR 142/2",
+    overs: "10.4 ov",
+  },
+  {
+    id: "demo-match-2",
+    status: "UPCOMING",
+    home: "Victory Titans",
+    away: "Team Falcon",
+    format: "Leather Ball • 20 Overs",
+    venue: "Baluchor Tiger Mat",
+  },
+];
+
+function ArrowIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+      <path d="M4 10h12m-5-5 5 5-5 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 export default function Home() {
   return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+    <div className="space-y-14 sm:space-y-20">
+      <section className="relative isolate overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#111d32] via-[#0d1729] to-[#0b1120] px-5 py-12 sm:px-10 sm:py-16 lg:px-16 lg:py-20">
+        <div aria-hidden="true" className="absolute -right-20 -top-24 -z-10 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div aria-hidden="true" className="absolute -bottom-36 right-1/4 -z-10 h-72 w-72 rounded-full bg-amber-500/[0.07] blur-3xl" />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+        <div className="max-w-3xl">
+          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/[0.08] px-3 py-1.5 text-[10px] font-bold tracking-[0.16em] text-emerald-300 sm:text-xs">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+            TAPE BALL &amp; LEATHER BALL READY
+          </span>
+
+          <h1 className="mt-6 text-5xl font-black tracking-tight text-white sm:text-7xl lg:text-8xl">
+            Jam<span className="text-[#10B981]">Cric</span>
+          </h1>
+          <p className="mt-3 text-lg font-semibold text-slate-200 sm:text-2xl">
+            Your Cricket. Your Score. Your Game.
+          </p>
+          <p className="mt-5 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base sm:leading-7">
+            Score every ball live and bring the action to your audience with instant scoreboard overlays for OBS, YouTube Live, and Facebook Live.
+          </p>
+
+          <div className="mt-8 flex flex-col gap-3 min-[420px]:flex-row">
+            <Link
+              href="/matches"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#10B981] px-5 font-bold text-[#052016] shadow-lg shadow-emerald-950/30 transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1120]"
+            >
+              Start Live Scoring <ArrowIcon />
+            </Link>
+            <Link
+              href="/teams"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-600 bg-white/[0.03] px-5 font-semibold text-slate-100 transition hover:border-slate-400 hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1120]"
+            >
+              Manage Teams
+            </Link>
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </section>
+
+      <section aria-labelledby="matches-heading">
+        <div className="mb-5 flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#10B981]">On the pitch</p>
+            <h2 id="matches-heading" className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Live &amp; Upcoming Matches</h2>
+          </div>
+          <Link href="/matches" className="mb-1 inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-slate-300 transition hover:text-[#10B981]">
+            All matches <ArrowIcon />
+          </Link>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          {matches.map((match) => (
+            <Link
+              key={match.id}
+              href={`/live/${match.id}`}
+              className="group rounded-2xl border border-white/10 bg-[#111a2b] p-5 transition hover:border-emerald-400/30 hover:bg-[#131f32] sm:p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-[10px] font-bold tracking-[0.12em] ${match.status === "LIVE" ? "bg-rose-500/10 text-rose-300" : "bg-amber-400/10 text-amber-300"}`}>
+                  {match.status === "LIVE" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />}
+                  {match.status}
+                </span>
+                <span className="rounded-md border border-white/10 px-2.5 py-1 text-xs font-medium text-slate-400">{match.format}</span>
+              </div>
+
+              <div className="mt-5 flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-white sm:text-xl">{match.home} <span className="font-medium text-slate-500">vs</span> {match.away}</h3>
+                  <p className="mt-1.5 flex items-center gap-1.5 text-sm text-slate-400">
+                    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 text-slate-500"><path d="M16 8.3c0 4.1-6 9-6 9s-6-4.9-6-9a6 6 0 1 1 12 0Z" stroke="currentColor" strokeWidth="1.5"/><circle cx="10" cy="8" r="2" stroke="currentColor" strokeWidth="1.5"/></svg>
+                    {match.venue}
+                  </p>
+                </div>
+                <span className="text-slate-500 transition group-hover:translate-x-1 group-hover:text-[#10B981]"><ArrowIcon /></span>
+              </div>
+
+              {match.score && (
+                <div className="mt-5 flex items-baseline gap-2 border-t border-white/[0.07] pt-4">
+                  <span className="text-2xl font-black tracking-tight text-white">{match.score}</span>
+                  <span className="text-sm font-medium text-slate-400">({match.overs})</span>
+                </div>
+              )}
+              {!match.score && <p className="mt-5 border-t border-white/[0.07] pt-4 text-sm font-medium text-slate-400">Match centre <span className="text-slate-600">·</span> View details</p>}
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-emerald-400/15 bg-gradient-to-r from-emerald-950/50 to-[#111a2b] p-5 sm:p-7">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#10B981]/10 text-[#10B981]">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-6 w-6"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" strokeWidth="1.6"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor"/><path d="M7 2v3m10-3v3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
+            </div>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#10B981]">Broadcast ready</p>
+              <h2 className="mt-1 text-lg font-bold text-white sm:text-xl">Your scoreboard. On the big screen.</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">Every match gets a transparent overlay link, ready to add as an OBS Browser Source for your YouTube or Facebook Live stream.</p>
+              <code className="mt-3 inline-block break-all rounded-md border border-white/10 bg-black/20 px-2.5 py-1.5 text-xs text-emerald-200">/overlay/demo-match-1</code>
+            </div>
+          </div>
+          <Link
+            href="/overlay/demo-match-1"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 text-sm font-bold text-emerald-200 transition hover:border-emerald-300/60 hover:bg-emerald-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+          >
+            Preview OBS Overlay <ArrowIcon />
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

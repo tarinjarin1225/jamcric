@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { Barlow_Condensed, Chakra_Petch, Rajdhani, Teko } from "next/font/google";
+import { Barlow_Condensed, Barlow_Semi_Condensed, Chakra_Petch, Lilita_One, Rajdhani, Teko } from "next/font/google";
 import localFont from "next/font/local";
 import LayoutWrapper from "@/components/layout/LayoutWrapper";
 import "./globals.css";
+import "./broadcast-overlay.css";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -38,6 +39,18 @@ const chakraPetch = Chakra_Petch({
   display: "swap",
   variable: "--font-chakra-petch",
 });
+const lilitaOne = Lilita_One({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  variable: "--font-lilita-one",
+});
+const barlowSemiCondensed = Barlow_Semi_Condensed({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  display: "swap",
+  variable: "--font-barlow-semi-condensed",
+});
 
 export const metadata: Metadata = {
   title: "JamCric | Your Cricket. Your Score. Your Game.",
@@ -52,7 +65,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} ${rajdhani.variable} ${teko.variable} ${chakraPetch.variable} antialiased`}>
+      <body className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} ${rajdhani.variable} ${teko.variable} ${chakraPetch.variable} ${lilitaOne.variable} ${barlowSemiCondensed.variable} antialiased`}>
         <LayoutWrapper>{children}</LayoutWrapper>
       </body>
     </html>

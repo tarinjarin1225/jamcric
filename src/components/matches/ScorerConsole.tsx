@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { overlayThemes, type OverlayThemeId } from "@/lib/overlayThemes";
 
 export interface ScorerPlayer {
   id: string;
@@ -34,6 +35,7 @@ export interface ScorerRules {
 
 export interface ScorerMatch {
   id: string;
+  created_by: string | null;
   total_overs: number;
   balls_per_over: number | null;
   cricket_format: string;
@@ -72,7 +74,12 @@ export type ExtraType = "wide" | "no_ball" | "bye" | "leg_bye" | null;
 export type DismissalType = "bowled" | "caught" | "lbw" | "run_out" | "stumped" | "hit_wicket";
 type OverlayGraphicMode = "none" | "vs_card" | "team_a_squad" | "team_b_squad";
 type OverlayTestEvent = "FOUR" | "SIX" | "WICKET";
-type OverlayTheme = "broadcast_blue" | "modern_carbon";
+type OverlayTheme = OverlayThemeId;
+const overlayThemeLabels: Record<OverlayThemeId, string> = {
+  broadcast_blue: "Theme 1: Classic Royal",
+  modern_carbon: "Theme 2: Modern Carbon",
+  royal_saffron: "Theme 3 · Royal Blue / Saffron",
+};
 
 export interface ScorerEvent {
   id: string;
@@ -104,6 +111,7 @@ interface ScorerConsoleProps {
   teamB: ScorerTeam;
   initialEvents: ScorerEvent[];
   userId: string;
+  canControl: boolean;
 }
 
 interface EventInput {
@@ -201,7 +209,7 @@ function bowlerFigures(events: ScorerEvent[], playerId: string, ballsPerOver: nu
   };
 }
 
-export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId }: ScorerConsoleProps) {
+export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
   const router = useRouter();
   const [match, setMatch] = useState(initialMatch);
   const [innings, setInnings] = useState(initialInnings);
@@ -241,7 +249,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         if (loadError) setOverlayError(loadError.message);
         else {
           setActiveGraphic((data?.active_graphic as OverlayGraphicMode | null) ?? "none");
-          setOverlayTheme(data?.theme === "modern_carbon" ? "modern_carbon" : "broadcast_blue");
+          setOverlayTheme(overlayThemes.find((theme) => theme.id === data?.theme)?.id ?? "broadcast_blue");
         }
       });
     return () => { cancelled = true; };
@@ -280,6 +288,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const activePickerDisabledId = activePickerRole === "striker" ? innings.non_striker_id : activePickerRole === "non_striker" ? innings.striker_id : null;
 
   async function persistLineup(field: "striker_id" | "non_striker_id" | "current_bowler_id", value: string): Promise<boolean> {
+    if (!canControl) return false;
     setError("");
     setNotice("");
     const nextValue = value || null;
@@ -293,6 +302,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function saveDelivery(input: EventInput) {
+    if (!canControl) return;
     if (!innings.striker_id || !innings.non_striker_id || !innings.current_bowler_id) {
       setError("Choose a striker, non-striker, and current bowler before scoring.");
       return;
@@ -395,6 +405,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function finishMatch(score: ReturnType<typeof calculateTotals>, batting: ScorerTeam, bowling: ScorerTeam, chased: boolean, currentInnings: ScorerInnings) {
+    if (!canControl) return;
     const tied = !chased && currentInnings.target_runs !== null && score.total_runs === currentInnings.target_runs - 1;
     const winnerTeamId = chased ? batting.id : tied ? null : bowling.id;
     const winnerName = chased ? batting.name : bowling.name;
@@ -415,6 +426,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function undoLastBall() {
+    if (!canControl) return;
     const last = [...orderedEvents].reverse()[0];
     if (!last) return;
     setBusy(true);
@@ -454,6 +466,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function endFirstInnings() {
+    if (!canControl) return;
     setBusy(true);
     setError("");
     try {
@@ -487,6 +500,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function endMatchManually() {
+    if (!canControl) return;
     setBusy(true);
     setError("");
     try {
@@ -501,6 +515,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function swapStrike() {
+    if (!canControl) return;
     if (!innings.striker_id || !innings.non_striker_id) return;
     setBusy(true);
     setError("");
@@ -530,6 +545,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function saveOverlayConfig(values: { active_graphic?: OverlayGraphicMode; theme?: OverlayTheme; test_event?: OverlayTestEvent; test_event_ts?: number }) {
+    if (!canControl) return;
     setOverlayBusy(true);
     setOverlayError("");
     try {
@@ -558,6 +574,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   function openActivePicker(role: "striker" | "non_striker" | "bowler") {
+    if (!canControl) return;
     setActivePickerRole(role);
     setActivePickerSearch("");
     setActivePickerJersey("");
@@ -565,6 +582,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function selectActivePlayer(role: "striker" | "non_striker" | "bowler", player: ScorerPlayer) {
+    if (!canControl) return;
     if (role !== "bowler" && player.id === activePickerDisabledId) {
       setError("Striker and non-striker must be different players.");
       return;
@@ -576,6 +594,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function addActivePickerPlayer() {
+    if (!canControl) return;
     if (!activePickerTeam || !activePickerSearch.trim() || !activePickerRole) return;
     const team = activePickerTeam;
     setBusy(true);
@@ -626,6 +645,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   }
 
   async function toggleMatchPlayer(teamId: string, playerId: string): Promise<boolean> {
+    if (!canControl) return false;
     const team = teamId === teamA.id ? teamA : teamB;
     const player = team.players.find((item) => item.id === playerId);
     if (!player) return false;
@@ -676,6 +696,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
 
   async function quickAddPlayer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canControl) return;
     if (!quickAddName.trim()) return;
     setBusy(true);
     setError("");
@@ -731,7 +752,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const inningsOverLimit = totals.legal_balls >= match.total_overs * ballsPerOver;
   const battingAllOut = battingPlayers.length >= 2 && totals.wickets >= battingPlayers.length - 1;
   const targetReached = target !== null && totals.total_runs >= target;
-  const canScore = !busy && !isMatchComplete && !isInningsComplete && !inningsOverLimit && !battingAllOut && !targetReached;
+  const canScore = canControl && !busy && !isMatchComplete && !isInningsComplete && !inningsOverLimit && !battingAllOut && !targetReached;
 
   return (
     <main className="mx-auto min-h-[calc(100dvh-6rem)] max-w-lg space-y-3 pb-4">
@@ -741,11 +762,13 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
           <p className="truncate text-sm font-bold text-white">{teamA.name} <span className="text-slate-500">vs</span> {teamB.name}</p>
           <p className="mt-0.5 flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wide text-emerald-300"><span className={`h-1.5 w-1.5 rounded-full ${busy ? "animate-pulse bg-amber-300" : "bg-emerald-400"}`} />{busy ? "Saving" : "Saved"}</p>
         </div>
-        <div className="relative shrink-0">
+        {canControl ? <div className="relative shrink-0">
           <button type="button" aria-label="More match actions" aria-expanded={showTopMenu} onClick={() => setShowTopMenu((open) => !open)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111a2b] text-xl text-slate-200">···</button>
           {showTopMenu && <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-white/10 bg-[#111a2b] p-1.5 shadow-xl"><button type="button" onClick={() => { void copyOverlayUrl(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5">Copy OBS Overlay URL</button><button type="button" onClick={() => { setShowStudio(true); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5">Manage Squad / Studio</button>{innings.innings_number === 1 && <button type="button" onClick={() => { void endFirstInnings(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-amber-200 hover:bg-white/5">End 1st Innings</button>}{innings.innings_number === 2 && !isMatchComplete && <button type="button" onClick={() => { void endMatchManually(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-rose-200 hover:bg-white/5">End Match</button>}</div>}
-        </div>
+        </div> : <Link href={`/overlay/${match.id}`} target="_blank" className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-slate-300">Open Overlay</Link>}
       </header>
+
+      {!canControl && <aside role="status" className="rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-4 py-3 text-sm font-semibold text-amber-100">View Only — Only the match creator can control scoring. <Link href={`/overlay/${match.id}`} target="_blank" className="ml-1 underline underline-offset-2">Open public overlay</Link></aside>}
 
       <section className="overflow-hidden rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#065F46] via-[#087c5e] to-[#10B981] p-4 text-white shadow-lg shadow-emerald-950/30 sm:p-5">
         <div className="flex items-center justify-between gap-3">
@@ -768,12 +791,12 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#111a2b]">
-        <PlayerRow label="Striker" player={striker} subtitle="On strike" figures={`${strikerStats.runs} (${strikerStats.balls})`} icon="⚡" onClick={() => openActivePicker("striker")} trailing={<button type="button" disabled={!innings.striker_id || !innings.non_striker_id || busy} onClick={(event) => { event.stopPropagation(); void swapStrike(); }} className="rounded-lg border border-emerald-400/20 px-2.5 py-1.5 text-[10px] font-black text-emerald-300 disabled:opacity-40">Swap ⇅</button>} />
-        <PlayerRow label="Non-Striker" player={nonStriker} subtitle="At the other end" figures={`${nonStrikerStats.runs} (${nonStrikerStats.balls})`} icon="🏏" onClick={() => openActivePicker("non_striker")} />
-        <PlayerRow label="Bowler" player={currentBowler} subtitle="Tap to change" figures={bowlerStats.figures} icon="●" onClick={() => openActivePicker("bowler")} last />
+        <PlayerRow label="Striker" player={striker} subtitle="On strike" figures={`${strikerStats.runs} (${strikerStats.balls})`} icon="⚡" onClick={() => openActivePicker("striker")} interactive={canControl} trailing={canControl ? <button type="button" disabled={!innings.striker_id || !innings.non_striker_id || busy} onClick={(event) => { event.stopPropagation(); void swapStrike(); }} className="rounded-lg border border-emerald-400/20 px-2.5 py-1.5 text-[10px] font-black text-emerald-300 disabled:opacity-40">Swap ⇅</button> : undefined} />
+        <PlayerRow label="Non-Striker" player={nonStriker} subtitle="At the other end" figures={`${nonStrikerStats.runs} (${nonStrikerStats.balls})`} icon="🏏" onClick={() => openActivePicker("non_striker")} interactive={canControl} />
+        <PlayerRow label="Bowler" player={currentBowler} subtitle={canControl ? "Tap to change" : "Current bowler"} figures={bowlerStats.figures} icon="●" onClick={() => openActivePicker("bowler")} interactive={canControl} last />
       </section>
 
-      <section className="rounded-2xl border border-white/10 bg-[#111a2b] p-3 sm:p-4">
+      <section className={`${canControl ? "" : "hidden"} rounded-2xl border border-white/10 bg-[#111a2b] p-3 sm:p-4`}>
         <div className="mb-2 flex items-center justify-between px-1"><h2 className="text-xs font-black uppercase tracking-[0.15em] text-slate-300">Score Ball</h2><span className="text-[10px] font-semibold text-slate-500">{busy ? "Saving…" : `${currentOverNumber}${currentOverEvents.filter((event) => event.is_legal_delivery).length + 1} ball`}</span></div>
         <div className="grid grid-cols-4 gap-2">
           {[{ runs: 0, text: "•", label: "DOT" }, { runs: 1, text: "1", label: "SINGLE" }, { runs: 2, text: "2", label: "DOUBLE" }, { runs: 3, text: "3", label: "THREE" }].map((item) => <RunKey key={item.runs} {...item} disabled={!canScore || !innings.striker_id || !innings.non_striker_id || !innings.current_bowler_id} onClick={() => void saveDelivery({ runsOffBat: item.runs })} />)}
@@ -798,13 +821,13 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         {targetReached || inningsOverLimit || battingAllOut || isInningsComplete || isMatchComplete ? <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-center text-xs font-semibold text-amber-100">{isMatchComplete ? match.result_summary || "Match completed." : targetReached ? "Target reached — match completed." : inningsOverLimit ? "All allotted overs are complete." : battingAllOut ? "The batting side is all out." : "This innings is complete."}</p> : null}
       </section>
 
-      {showWicketPanel && <WicketPanel battingPlayers={battingPlayers} bowlingPlayers={bowlingPlayers} strikerId={innings.striker_id ?? ""} nonStrikerId={innings.non_striker_id ?? ""} dismissedPlayerId={dismissedPlayerId} onDismissedChange={setDismissedPlayerId} dismissalType={dismissalType} onDismissalTypeChange={setDismissalType} fielderId={fielderId} onFielderChange={setFielderId} incomingPlayerId={incomingPlayerId} onIncomingChange={setIncomingPlayerId} onCancel={() => setShowWicketPanel(false)} onConfirm={() => void saveDelivery({ isWicket: true, dismissalType, dismissedPlayerId, fielderId: fielderId || null, nextBatterId: incomingPlayerId || null })} isFreeHit={isFreeHit} busy={busy} />}
+      {canControl && showWicketPanel && <WicketPanel battingPlayers={battingPlayers} bowlingPlayers={bowlingPlayers} strikerId={innings.striker_id ?? ""} nonStrikerId={innings.non_striker_id ?? ""} dismissedPlayerId={dismissedPlayerId} onDismissedChange={setDismissedPlayerId} dismissalType={dismissalType} onDismissalTypeChange={setDismissalType} fielderId={fielderId} onFielderChange={setFielderId} incomingPlayerId={incomingPlayerId} onIncomingChange={setIncomingPlayerId} onCancel={() => setShowWicketPanel(false)} onConfirm={() => void saveDelivery({ isWicket: true, dismissalType, dismissedPlayerId, fielderId: fielderId || null, nextBatterId: incomingPlayerId || null })} isFreeHit={isFreeHit} busy={busy} />}
 
-      {activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} search={activePickerSearch} onSearch={setActivePickerSearch} jersey={activePickerJersey} onJerseyChange={setActivePickerJersey} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} canAdd={canAddFromActivePicker} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} onAdd={() => void addActivePickerPlayer()} />}
+      {canControl && activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} search={activePickerSearch} onSearch={setActivePickerSearch} jersey={activePickerJersey} onJerseyChange={setActivePickerJersey} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} canAdd={canAddFromActivePicker} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} onAdd={() => void addActivePickerPlayer()} />}
 
-      {showStudio && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowStudio(false); }}><section className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-white/10 bg-[#0B1120] p-4 shadow-2xl sm:rounded-2xl sm:p-5"><header className="mb-4 flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-emerald-300">Quick controls</p><h2 className="mt-1 text-lg font-bold text-white">Studio &amp; Squad</h2></div><button type="button" onClick={() => setShowStudio(false)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></header>
+      {canControl && showStudio && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowStudio(false); }}><section className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-white/10 bg-[#0B1120] p-4 shadow-2xl sm:rounded-2xl sm:p-5"><header className="mb-4 flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-emerald-300">Quick controls</p><h2 className="mt-1 text-lg font-bold text-white">Studio &amp; Squad</h2></div><button type="button" onClick={() => setShowStudio(false)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></header>
         <div className="mb-4 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => void copyOverlayUrl()} className="min-h-11 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] px-3 text-sm font-bold text-emerald-200">{copied ? "Copied OBS / PRISM URL" : "Copy OBS / PRISM Overlay URL"}</button><Link href={`/overlay/${match.id}`} target="_blank" className="flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-3 text-sm font-semibold text-slate-200">Preview Overlay</Link></div>
-        <section className="mb-4 rounded-2xl border border-white/10 bg-[#111a2b] p-4"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-amber-300">Broadcast graphics</p><h3 className="mt-1 font-bold text-white">On-air graphic</h3></div>{overlayBusy && <span className="text-xs text-slate-400">Saving…</span>}</div><div className="mt-3 rounded-xl border border-emerald-300/15 bg-[#0B1120] p-3"><p className="mb-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Broadcast Overlay Theme</p><div role="group" aria-label="Broadcast Overlay Theme" className="grid grid-cols-2 gap-2">{([{ id: "broadcast_blue", label: "Theme 1: Classic Royal" }, { id: "modern_carbon", label: "Theme 2: Modern Carbon" }] as const).map(({ id, label }) => <button key={id} type="button" disabled={overlayBusy} aria-pressed={overlayTheme === id} onClick={() => void saveOverlayConfig({ theme: id })} className={`min-h-11 rounded-lg border px-2 text-xs font-bold transition disabled:opacity-50 ${overlayTheme === id ? "border-emerald-300/60 bg-emerald-400/15 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.12)]" : "border-white/10 text-slate-300 hover:bg-white/[0.04]"}`}>{label}</button>)}</div></div><div className="mt-3 grid gap-2 sm:grid-cols-3">{([{ mode: "vs_card", label: "Show VS Match Card" }, { mode: "team_a_squad", label: `Show ${shortTeam(teamA)} Squad` }, { mode: "team_b_squad", label: `Show ${shortTeam(teamB)} Squad` }] as const).map(({ mode, label }) => <button key={mode} type="button" disabled={overlayBusy} aria-pressed={activeGraphic === mode} onClick={() => toggleOverlayGraphic(mode)} className={`min-h-11 rounded-lg border px-3 text-xs font-bold transition disabled:opacity-50 ${activeGraphic === mode ? "border-emerald-300/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-slate-300 hover:bg-white/[0.04]"}`}>{label}{activeGraphic === mode ? " · ON" : ""}</button>)}</div><div className="mt-4 border-t border-white/[0.07] pt-3"><p className="mb-2 text-[10px] font-black uppercase tracking-wide text-slate-400">Test overlay effects</p><div className="grid grid-cols-3 gap-2">{([{ event: "FOUR", label: "Test 4" }, { event: "SIX", label: "Test 6" }, { event: "WICKET", label: "Test Wicket" }] as const).map(({ event, label }) => <button key={event} type="button" disabled={overlayBusy} onClick={() => triggerTestGraphic(event)} className="min-h-10 rounded-lg border border-amber-300/20 bg-amber-400/[0.07] text-xs font-black text-amber-200 disabled:opacity-50">{label}</button>)}</div></div>{overlayError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.08] px-3 py-2 text-xs text-rose-200">{overlayError}</p>}</section>
+        <section className="mb-4 rounded-2xl border border-white/10 bg-[#111a2b] p-4"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-amber-300">Broadcast graphics</p><h3 className="mt-1 font-bold text-white">On-air graphic</h3></div>{overlayBusy && <span className="text-xs text-slate-400">Saving…</span>}</div><div className="mt-3 rounded-xl border border-emerald-300/15 bg-[#0B1120] p-3"><p className="mb-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Broadcast Overlay Theme</p><div role="group" aria-label="Broadcast Overlay Theme" className="grid grid-cols-2 gap-2">{overlayThemes.map(({ id }) => <button key={id} type="button" disabled={overlayBusy} aria-pressed={overlayTheme === id} onClick={() => void saveOverlayConfig({ theme: id })} className={`min-h-11 rounded-lg border px-2 text-xs font-bold transition disabled:opacity-50 ${overlayTheme === id ? "border-emerald-300/60 bg-emerald-400/15 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.12)]" : "border-white/10 text-slate-300 hover:bg-white/[0.04]"}`}>{overlayThemeLabels[id]}</button>)}</div></div><div className="mt-3 grid gap-2 sm:grid-cols-3">{([{ mode: "vs_card", label: "Show VS Match Card" }, { mode: "team_a_squad", label: `Show ${shortTeam(teamA)} Squad` }, { mode: "team_b_squad", label: `Show ${shortTeam(teamB)} Squad` }] as const).map(({ mode, label }) => <button key={mode} type="button" disabled={overlayBusy} aria-pressed={activeGraphic === mode} onClick={() => toggleOverlayGraphic(mode)} className={`min-h-11 rounded-lg border px-3 text-xs font-bold transition disabled:opacity-50 ${activeGraphic === mode ? "border-emerald-300/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-slate-300 hover:bg-white/[0.04]"}`}>{label}{activeGraphic === mode ? " · ON" : ""}</button>)}</div><div className="mt-4 border-t border-white/[0.07] pt-3"><p className="mb-2 text-[10px] font-black uppercase tracking-wide text-slate-400">Test overlay effects</p><div className="grid grid-cols-3 gap-2">{([{ event: "FOUR", label: "Test 4" }, { event: "SIX", label: "Test 6" }, { event: "WICKET", label: "Test Wicket" }] as const).map(({ event, label }) => <button key={event} type="button" disabled={overlayBusy} onClick={() => triggerTestGraphic(event)} className="min-h-10 rounded-lg border border-amber-300/20 bg-amber-400/[0.07] text-xs font-black text-amber-200 disabled:opacity-50">{label}</button>)}</div></div>{overlayError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.08] px-3 py-2 text-xs text-rose-200">{overlayError}</p>}</section>
         <ManageSquad teamA={teamA} teamB={teamB} quickAddTeamId={quickAddTeamId} onQuickAddTeamChange={setQuickAddTeamId} name={quickAddName} onNameChange={setQuickAddName} jersey={quickAddJersey} onJerseyChange={setQuickAddJersey} onToggle={(teamId, playerId) => void toggleMatchPlayer(teamId, playerId)} onAdd={quickAddPlayer} busy={busy} /><div className="mt-4 grid gap-2 sm:grid-cols-2">{innings.innings_number === 1 && !isInningsComplete && <button type="button" disabled={busy} onClick={() => void endFirstInnings()} className="min-h-11 rounded-lg border border-amber-400/20 text-sm font-bold text-amber-200 disabled:opacity-50">End 1st Innings &amp; Set Target</button>}{innings.innings_number === 2 && !isMatchComplete && <button type="button" disabled={busy} onClick={() => void endMatchManually()} className="min-h-11 rounded-lg border border-rose-400/20 text-sm font-bold text-rose-200 disabled:opacity-50">End Match</button>}</div></section></div>}
 
       {error && <p role="alert" className="fixed bottom-2 left-2 right-2 z-[90] mx-auto max-w-lg rounded-xl border border-rose-400/20 bg-[#3b1015] px-4 py-3 text-sm leading-5 text-rose-100 shadow-xl">{error}</p>}
@@ -813,8 +836,9 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   );
 }
 
-function PlayerRow({ label, player, subtitle, figures, icon, onClick, trailing, last = false }: { label: string; player: ScorerPlayer | undefined; subtitle: string; figures: string; icon: string; onClick: () => void; trailing?: ReactNode; last?: boolean }) {
-  return <div className={`flex items-center gap-2 px-3 ${last ? "" : "border-b border-white/[0.07]"}`}><button type="button" onClick={onClick} className="flex min-h-[4.35rem] min-w-0 flex-1 items-center gap-3 text-left"><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${label === "Bowler" ? "bg-indigo-400/10 text-indigo-300" : "bg-emerald-400/10 text-emerald-300"}`}>{icon}</span><span className="min-w-0 flex-1"><span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-[0.14em] text-slate-500">{label}{label === "Striker" && <span className="text-emerald-300">*</span>}</span><span className={`mt-0.5 block truncate text-sm font-bold ${player ? "text-white" : "text-slate-500"}`}>{player?.full_name ?? "Tap to select..."}</span><span className="mt-0.5 block text-[10px] text-slate-500">{player ? subtitle : "Choose from squad or add player"}</span></span></button><span className="shrink-0 text-right"><span className="block text-sm font-black text-slate-100">{figures}</span><span className="block text-[9px] uppercase tracking-wide text-slate-500">{label === "Bowler" ? "O-M-R-W" : "Runs (Balls)"}</span></span>{trailing}</div>;
+function PlayerRow({ label, player, subtitle, figures, icon, onClick, trailing, interactive = true, last = false }: { label: string; player: ScorerPlayer | undefined; subtitle: string; figures: string; icon: string; onClick: () => void; trailing?: ReactNode; interactive?: boolean; last?: boolean }) {
+  const playerInfo = <><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${label === "Bowler" ? "bg-indigo-400/10 text-indigo-300" : "bg-emerald-400/10 text-emerald-300"}`}>{icon}</span><span className="min-w-0 flex-1"><span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-[0.14em] text-slate-500">{label}{label === "Striker" && <span className="text-emerald-300">*</span>}</span><span className={`mt-0.5 block truncate text-sm font-bold ${player ? "text-white" : "text-slate-500"}`}>{player?.full_name ?? "—"}</span><span className="mt-0.5 block text-[10px] text-slate-500">{player ? subtitle : "No player selected"}</span></span></>;
+  return <div className={`flex items-center gap-2 px-3 ${last ? "" : "border-b border-white/[0.07]"}`}>{interactive ? <button type="button" onClick={onClick} className="flex min-h-[4.35rem] min-w-0 flex-1 items-center gap-3 text-left">{playerInfo}</button> : <div className="flex min-h-[4.35rem] min-w-0 flex-1 items-center gap-3 text-left">{playerInfo}</div>}<span className="shrink-0 text-right"><span className="block text-sm font-black text-slate-100">{figures}</span><span className="block text-[9px] uppercase tracking-wide text-slate-500">{label === "Bowler" ? "O-M-R-W" : "Runs (Balls)"}</span></span>{interactive ? trailing : null}</div>;
 }
 
 function RunKey({ runs, text, label, tone = "default", disabled, onClick }: { runs: number; text: string; label: string; tone?: "default" | "emerald" | "indigo"; disabled: boolean; onClick: () => void }) {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { overlayThemes } from "@/lib/overlayThemes";
 
 const matches = [
   {
@@ -114,6 +115,38 @@ export default function Home() {
               )}
               {!match.score && <p className="mt-5 border-t border-white/[0.07] pt-4 text-sm font-medium text-slate-400">Match centre <span className="text-slate-600">·</span> View details</p>}
             </Link>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="broadcast-themes-heading">
+        <div className="mb-5 max-w-2xl">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#10B981]">Broadcast studio</p>
+          <h2 id="broadcast-themes-heading" className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Broadcast Themes</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-400">Choose a graphics package when you create a match. Switch themes live any time from the Scorer Studio.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {overlayThemes.map((theme) => (
+            <article key={theme.id} className="overflow-hidden rounded-2xl border border-white/10 bg-[#111a2b]">
+              <div className="relative flex h-36 items-end p-3" style={{ background: theme.preview.background }}>
+                <div aria-hidden="true" className="absolute inset-x-3 bottom-4 flex h-12 items-center gap-2 border border-white/20 px-2 shadow-xl" style={{ background: theme.preview.background }}>
+                  <span className="h-7 w-7 shrink-0 rounded-full border border-white/40" style={{ background: theme.preview.detail }} />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-black uppercase text-white">JAM · 2.3 OV</span><span className="mt-1 block h-1.5 w-4/5 rounded" style={{ background: theme.preview.detail }} /></span>
+                  <strong className="text-xl font-black" style={{ color: theme.preview.accent }}>48-2</strong>
+                  <span className="h-7 w-px bg-white/30" />
+                  <span className="text-[9px] font-bold text-white">BATTER 22<span className="text-slate-300"> 14</span></span>
+                </div>
+                <span className="relative rounded-full border border-white/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow" style={{ background: theme.preview.background }}>Theme {theme.number}</span>
+              </div>
+              <div className="p-4">
+                <p className="text-[10px] font-black uppercase tracking-[0.14em]" style={{ color: theme.preview.accent }}>{theme.title}</p>
+                <h3 className="mt-1 text-lg font-bold text-white">{theme.name}</h3>
+                <p className="mt-2 min-h-12 text-sm leading-5 text-slate-400">{theme.description}</p>
+                <Link href={`/matches/new?theme=${theme.id}`} className="mt-4 inline-flex min-h-10 w-full items-center justify-center rounded-lg border px-3 text-sm font-bold transition hover:bg-white/[0.05]" style={{ borderColor: `${theme.preview.accent}66`, color: theme.preview.accent }}>
+                  Create with this theme <ArrowIcon />
+                </Link>
+              </div>
+            </article>
           ))}
         </div>
       </section>

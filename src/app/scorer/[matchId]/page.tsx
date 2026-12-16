@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import ScorerConsole, {
   type ScorerEvent,
   type ScorerInnings,
@@ -83,7 +83,7 @@ export default async function MatchScorerPage({
   const supabase = await createClient();
   const [{ data: matchData, error: matchError }, { data: inningsData }, { data: { user } }] = await Promise.all([
     supabase.from("matches")
-      .select("id, team_a_id, team_b_id, total_overs, balls_per_over, cricket_format, venue, status, rules_config, winner_team_id, result_summary, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url)")
+      .select("id, created_by, team_a_id, team_b_id, total_overs, balls_per_over, cricket_format, venue, status, rules_config, winner_team_id, result_summary, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url)")
       .eq("id", params.matchId)
       .maybeSingle(),
     supabase.from("innings").select("*").eq("match_id", params.matchId).order("innings_number", { ascending: false }).limit(1).maybeSingle(),
@@ -91,7 +91,6 @@ export default async function MatchScorerPage({
   ]);
 
   if (matchError || !matchData) notFound();
-  if (!user) redirect("/login");
 
   const match = matchData as unknown as ScorerMatch & {
     team_a_id: string;
@@ -99,14 +98,15 @@ export default async function MatchScorerPage({
     team_a: TeamRelation | null;
     team_b: TeamRelation | null;
   };
+  const canControl = Boolean(user && match.created_by === user.id);
   if (!match.team_a || !match.team_b) notFound();
 
   if (!inningsData) {
     return (
       <section className="mx-auto max-w-2xl rounded-2xl border border-white/10 bg-[#111a2b] p-6 text-center sm:p-8">
         <h1 className="text-2xl font-bold text-white">Match setup is not complete</h1>
-        <p className="mt-2 text-sm text-slate-400">Choose the toss details before opening the scorer.</p>
-        <Link href={`/matches/${params.matchId}/setup`} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016]">Go to Match Setup</Link>
+        <p className="mt-2 text-sm text-slate-400">{canControl ? "Choose the toss details before opening the scorer." : "This match has no live innings yet. Only its creator can complete match setup."}</p>
+        {canControl ? <Link href={`/matches/${params.matchId}/setup`} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016]">Go to Match Setup</Link> : <Link href={`/overlay/${params.matchId}`} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-4 text-sm font-bold text-slate-200">Open public overlay</Link>}
       </section>
     );
   }
@@ -135,7 +135,8 @@ export default async function MatchScorerPage({
       teamA={teamA}
       teamB={teamB}
       initialEvents={events}
-      userId={user.id}
+      userId={user?.id ?? ""}
+      canControl={canControl}
     />
   );
 }

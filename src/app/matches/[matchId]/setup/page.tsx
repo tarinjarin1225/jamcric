@@ -1,9 +1,11 @@
-import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
+import { notFound } from "next/navigation";
 import MatchSetupForm, { type SetupPlayer, type SetupTeam, type TossDecision } from "@/components/matches/MatchSetupForm";
 import { createClient } from "@/lib/supabase/server";
 
 interface MatchRow {
   id: string;
+  created_by: string | null;
   team_a_id: string;
   team_b_id: string;
   team_a: Omit<SetupTeam, "players"> | null;
@@ -59,16 +61,28 @@ export default async function MatchSetupPage({ params }: { params: { matchId: st
   const supabase = await createClient();
   const [{ data: matchData, error: matchError }, { data: { user } }] = await Promise.all([
     supabase.from("matches")
-      .select("id, team_a_id, team_b_id, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, cricket_format, total_overs, toss_winner_id, toss_decision, rules_config")
+      .select("id, created_by, team_a_id, team_b_id, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, cricket_format, total_overs, toss_winner_id, toss_decision, rules_config")
       .eq("id", params.matchId)
       .maybeSingle(),
     supabase.auth.getUser(),
   ]);
 
   if (matchError || !matchData) notFound();
-  if (!user) redirect("/login");
   const match = matchData as unknown as MatchRow;
   if (!match.team_a || !match.team_b) notFound();
+  if (!user || user.id !== match.created_by) {
+    return (
+      <section className="mx-auto max-w-2xl rounded-2xl border border-amber-300/20 bg-[#111a2b] p-6 sm:p-8">
+        <p className="text-xs font-black uppercase tracking-[0.16em] text-amber-300">View only</p>
+        <h1 className="mt-2 text-2xl font-black text-white">Only the match creator can set up this match.</h1>
+        <p className="mt-2 text-sm leading-6 text-slate-400">You can still follow the public live scorecard and open its broadcast overlay.</p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Link href={`/scorer/${match.id}`} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016]">View scorecard</Link>
+          <Link href={`/overlay/${match.id}`} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-4 text-sm font-bold text-slate-200">Open public overlay</Link>
+        </div>
+      </section>
+    );
+  }
 
   const [{ data: rosterData }, { data: matchSquadData }] = await Promise.all([
     supabase.from("team_players")

@@ -2,8 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import MatchCreateForm, { type AvailableTeam } from "@/components/matches/MatchCreateForm";
 import { createClient } from "@/lib/supabase/server";
+import { overlayThemes, type OverlayThemeId } from "@/lib/overlayThemes";
 
-export default async function NewMatchPage() {
+export default async function NewMatchPage({ searchParams }: { searchParams: { theme?: string } }) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     return (
       <section className="mx-auto max-w-2xl rounded-2xl border border-amber-400/20 bg-[#111a2b] p-6 text-sm leading-6 text-amber-100">
@@ -21,6 +22,7 @@ export default async function NewMatchPage() {
     .select("id, name, short_name")
     .order("name", { ascending: true });
   const teams = (data ?? []) as AvailableTeam[];
+  const initialTheme: OverlayThemeId = overlayThemes.find((theme) => theme.id === searchParams.theme)?.id ?? "broadcast_blue";
 
   return (
     <section className="mx-auto max-w-3xl">
@@ -32,7 +34,7 @@ export default async function NewMatchPage() {
         {error ? (
           <div role="alert" className="mt-6 rounded-lg border border-rose-400/20 bg-rose-400/10 p-4 text-sm text-rose-200">Could not load teams: {error.message}</div>
         ) : (
-          <MatchCreateForm teams={teams} userId={user.id} />
+          <MatchCreateForm teams={teams} userId={user.id} initialTheme={initialTheme} />
         )}
       </div>
     </section>

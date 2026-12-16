@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import type { OverlayThemeId } from "@/lib/overlayThemes";
 
 export interface AvailableTeam {
   id: string;
@@ -15,6 +16,7 @@ type CricketFormat = "Tape Ball" | "Leather Ball";
 interface MatchCreateFormProps {
   teams: AvailableTeam[];
   userId: string;
+  initialTheme?: OverlayThemeId;
 }
 
 const inputClassName = "min-h-11 w-full rounded-lg border border-white/10 bg-[#0B1120] px-3 text-white outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/10";
@@ -24,7 +26,7 @@ function localDateTimeNow() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-export default function MatchCreateForm({ teams, userId }: MatchCreateFormProps) {
+export default function MatchCreateForm({ teams, userId, initialTheme = "broadcast_blue" }: MatchCreateFormProps) {
   const router = useRouter();
   const [teamAId, setTeamAId] = useState("");
   const [teamBId, setTeamBId] = useState("");
@@ -81,7 +83,7 @@ export default function MatchCreateForm({ teams, userId }: MatchCreateFormProps)
       }).select("id").single();
       if (matchError) throw matchError;
 
-      const { error: overlayError } = await supabase.from("overlay_configs").insert({ match_id: match.id });
+      const { error: overlayError } = await supabase.from("overlay_configs").insert({ match_id: match.id, theme: initialTheme });
       if (overlayError) {
         await supabase.from("matches").delete().eq("id", match.id);
         throw overlayError;

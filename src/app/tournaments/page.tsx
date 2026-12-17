@@ -10,8 +10,19 @@ export default async function TournamentsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const { data, error } = await supabase.from("tournaments")
-    .select("id, name, logo_url, overs_per_innings, created_at, tournament_teams(team_id), matches(id, status)")
+    .select("id, name, logo_url, overs_per_innings, created_at, tournament_teams(team_id)")
     .eq("owner_id", user.id).order("created_at", { ascending: false });
+  const tournamentIds = (data ?? []).map((tournament) => tournament.id);
+  const { data: matchData } = tournamentIds.length
+    ? await supabase.from("matches").select("id, tournament_id, status").in("tournament_id", tournamentIds)
+    : { data: [] };
+  const matchesByTournament = new Map<string, Array<{ id: string; status: string }>>();
+  for (const match of matchData ?? []) {
+    if (!match.tournament_id) continue;
+    const current = matchesByTournament.get(match.tournament_id) ?? [];
+    current.push({ id: match.id, status: match.status });
+    matchesByTournament.set(match.tournament_id, current);
+  }
 
   return <section className="mx-auto max-w-6xl space-y-7">
     <header className="relative overflow-hidden rounded-3xl border border-amber-200/15 bg-[radial-gradient(ellipse_at_top_right,_rgba(245,158,11,0.18),_transparent_45%),linear-gradient(135deg,#111a35,#080d20)] p-6 sm:p-9">
@@ -23,7 +34,7 @@ export default async function TournamentsPage() {
     {error && <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-300/10 p-4 text-sm text-rose-200">Could not load tournaments: {error.message}</p>}
     {data?.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {data.map((item) => {
-        const matches = Array.isArray(item.matches) ? item.matches : [];
+        const matches = matchesByTournament.get(item.id) ?? [];
         const teams = Array.isArray(item.tournament_teams) ? item.tournament_teams : [];
         return <Link key={item.id} href={`/tournaments/${item.id}`} className="group rounded-2xl border border-amber-100/10 bg-[#111a35] p-5 transition hover:-translate-y-0.5 hover:border-amber-300/40">
           <div className="flex items-center gap-3">{item.logo_url ? <Image src={item.logo_url} alt="" width={48} height={48} unoptimized className="h-12 w-12 rounded-xl object-cover" /> : <span className="grid h-12 w-12 place-items-center rounded-xl border border-amber-300/20 bg-amber-300/10 text-xl text-amber-200">♛</span>}<div className="min-w-0"><h2 className="truncate text-lg font-black text-white group-hover:text-amber-100">{item.name}</h2><p className="text-xs text-slate-400">{item.overs_per_innings} overs per innings</p></div></div>

@@ -55,7 +55,7 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
     }
   }
   const tournamentTeams: TournamentTeam[] = linkedTeams.map((team) => ({ id: team.id, name: team.name, shortName: team.short_name }));
-  const tournamentPlayers: TournamentPlayer[] = rosterRows.flatMap((row) => { const player = one(row.players); return player ? [{ id: player.id, name: player.full_name, teamId: row.team_id }] : []; });
+  const tournamentPlayers: TournamentPlayer[] = rosterRows.flatMap((row) => { const player = one(row.players); return player ? [{ id: player.id, name: player.full_name, teamId: row.team_id, playerCode: player.player_code }] : []; });
   const stats = calculateTournamentStats(tournamentTeams, matches, innings, balls, tournamentPlayers);
   const activeMatch = rawMatches.find((match) => match.id === tournament.active_match_id);
   const matchFormTeams: AvailableTeam[] = linkedTeams.map((team) => ({ id: team.id, name: team.name, short_name: team.short_name }));

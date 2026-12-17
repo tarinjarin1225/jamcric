@@ -310,6 +310,8 @@
 .bc-bat__name { position: relative; letter-spacing: 0.03em; font-weight: 700; }
 .bc-bat__runs { font-weight: 800; color: var(--bc-gold-light); font-variant-numeric: tabular-nums; }
 .bc-bat__runs small { margin-left: calc(var(--u)*7); font-size: calc(var(--u)*21); font-weight: 600; color: var(--bc-slate); }
+.bc-career-stat { display:block; margin-top:calc(var(--u)*2); color:#fbbf24; font-size:calc(var(--u)*13); font-weight:900; letter-spacing:.08em; line-height:1; }
+.bug-career-stat { display:block; color:#fbbf24 !important; font-size:8px !important; font-weight:900 !important; letter-spacing:.04em; line-height:1.1; }
 .bc-bat.is-strike .bc-bat__name::before {
   content: ""; position: absolute; left: calc(var(--u)*-18); top: 50%;
   border: calc(var(--u)*7) solid transparent;

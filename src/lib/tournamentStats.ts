@@ -13,10 +13,10 @@ export type TournamentBall = {
   extra_runs: number; extra_type: string | null; is_legal_delivery: boolean; is_wicket: boolean;
   dismissal_type: string | null; dismissed_player_id?: string | null; is_deleted: boolean;
 };
-export type TournamentPlayer = { id: string; name: string; teamId: string };
+export type TournamentPlayer = { id: string; name: string; teamId: string; playerCode?: string };
 
-export type BattingStat = { playerId: string; player: string; team: string; innings: number; runs: number; outs: number; balls: number; high: number; fifties: number; hundreds: number; fours: number; sixes: number; average: number; strikeRate: number };
-export type BowlingStat = { playerId: string; player: string; team: string; balls: number; runs: number; wickets: number; bestWickets: number; bestRuns: number; economy: number };
+export type BattingStat = { playerId: string; playerCode?: string; player: string; team: string; innings: number; runs: number; outs: number; balls: number; high: number; fifties: number; hundreds: number; fours: number; sixes: number; average: number; strikeRate: number };
+export type BowlingStat = { playerId: string; playerCode?: string; player: string; team: string; balls: number; runs: number; wickets: number; bestWickets: number; bestRuns: number; economy: number };
 export type TableStat = { teamId: string; team: string; played: number; won: number; lost: number; tied: number; points: number; runsFor: number; ballsFor: number; runsAgainst: number; ballsAgainst: number; nrr: number };
 
 const bowlingDismissals = new Set(["bowled", "caught", "caught_and_bowled", "lbw", "stumped", "hit_wicket"]);
@@ -67,7 +67,7 @@ export function calculateTournamentStats(teams: TournamentTeam[], matches: Tourn
     const inningBalls = byInnings.get(inn.id) ?? []; inningBalls.push(ball); byInnings.set(inn.id, inningBalls);
     const batter = playerMap.get(ball.striker_id);
     if (batter) {
-      const stat = batStats.get(ball.striker_id) ?? { playerId: batter.id, player: batter.name, team: teamNames.get(batter.teamId) ?? "—", innings: 0, runs: 0, outs: 0, balls: 0, high: 0, fifties: 0, hundreds: 0, fours: 0, sixes: 0, average: 0, strikeRate: 0 };
+      const stat = batStats.get(ball.striker_id) ?? { playerId: batter.id, playerCode: batter.playerCode, player: batter.name, team: teamNames.get(batter.teamId) ?? "—", innings: 0, runs: 0, outs: 0, balls: 0, high: 0, fifties: 0, hundreds: 0, fours: 0, sixes: 0, average: 0, strikeRate: 0 };
       stat.runs += ball.runs_off_bat;
       if (ball.extra_type !== "wide") stat.balls++;
       if (ball.runs_off_bat === 4) stat.fours++;
@@ -76,7 +76,7 @@ export function calculateTournamentStats(teams: TournamentTeam[], matches: Tourn
     }
     const bowler = playerMap.get(ball.bowler_id);
     if (bowler) {
-      const stat = bowlStats.get(ball.bowler_id) ?? { playerId: bowler.id, player: bowler.name, team: teamNames.get(bowler.teamId) ?? "—", balls: 0, runs: 0, wickets: 0, bestWickets: 0, bestRuns: 0, economy: 0 };
+      const stat = bowlStats.get(ball.bowler_id) ?? { playerId: bowler.id, playerCode: bowler.playerCode, player: bowler.name, team: teamNames.get(bowler.teamId) ?? "—", balls: 0, runs: 0, wickets: 0, bestWickets: 0, bestRuns: 0, economy: 0 };
       if (ball.is_legal_delivery) stat.balls++;
       stat.runs += ball.runs_off_bat + (["wide", "no_ball"].includes(ball.extra_type ?? "") ? ball.extra_runs : 0);
       if (ball.is_wicket && bowlingDismissals.has(ball.dismissal_type ?? "")) stat.wickets++;

@@ -88,7 +88,7 @@ export default async function TeamDetailsPage({
           </div>
           <div className="self-start rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 sm:self-center">
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Captain</p>
-            <p className="mt-1 text-sm font-semibold text-amber-100">{captain?.full_name ?? "Not assigned"}</p>
+            <p className="mt-1 text-sm font-semibold text-amber-100">{captain ? <Link href={`/players/${encodeURIComponent(captain.player_code)}`} className="hover:text-amber-200 hover:underline">{captain.full_name} <span className="text-[10px] text-amber-200/70">{captain.player_code}</span></Link> : "Not assigned"}</p>
           </div>
         </div>
       </section>

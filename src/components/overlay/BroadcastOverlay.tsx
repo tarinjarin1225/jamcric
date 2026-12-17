@@ -90,6 +90,8 @@ interface OverlayConfig {
   speed_event_ts?: number | null;
   graphic_request?: string | null;
   graphic_request_ts?: number | null;
+  show_career_runs?: boolean;
+  show_career_wickets?: boolean;
 }
 
 interface OverlayState {
@@ -100,6 +102,8 @@ interface OverlayState {
   events: OverlayBallEvent[];
   summaryInnings: Array<{ innings: OverlayInnings; events: OverlayBallEvent[] }>;
   config: OverlayConfig;
+  careerRuns: Record<string, number>;
+  careerWickets: Record<string, number>;
 }
 
 interface PlayerRelation {
@@ -218,6 +222,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
     legalBalls: number;
   } | null>(null);
   const graphicSequence = useRef(0);
+  const careerCache = useRef<{ key: string; runs: Record<string, number>; wickets: Record<string, number> }>({ key: "", runs: {}, wickets: {} });
 
   const triggerGraphic = useCallback((event: GraphicEvent, theme: string) => {
     if (graphicTimer.current) clearTimeout(graphicTimer.current);
@@ -298,7 +303,43 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
       active_graphic: "none",
       test_event: null,
       test_event_ts: null,
+      show_career_runs: false,
+      show_career_wickets: false,
     }) as OverlayConfig;
+
+    let careerRuns = { ...careerCache.current.runs };
+    let careerWickets = { ...careerCache.current.wickets };
+    const currentPlayerIds = Array.from(new Set([inningsData?.striker_id, inningsData?.non_striker_id, inningsData?.current_bowler_id].filter((id): id is string => Boolean(id))));
+    const careerKey = currentPlayerIds.sort().join(",");
+    if ((config.show_career_runs || config.show_career_wickets) && currentPlayerIds.length && careerCache.current.key !== careerKey) {
+      const idList = currentPlayerIds.join(",");
+      const careerEvents: Array<{ striker_id: string | null; bowler_id: string | null; runs_off_bat: number; extra_runs: number; extra_type: string | null; is_wicket: boolean; dismissal_type: string | null; is_deleted: boolean }> = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: page } = await supabase.from("ball_events")
+          .select("striker_id, bowler_id, runs_off_bat, extra_runs, extra_type, is_wicket, dismissal_type, is_deleted")
+          .or(`striker_id.in.(${idList}),bowler_id.in.(${idList})`)
+          .neq("match_id", matchId)
+          .range(from, from + 999);
+        const rows = page ?? [];
+        careerEvents.push(...rows);
+        if (rows.length < 1000) break;
+      }
+      careerRuns = {};
+      careerWickets = {};
+      for (const event of careerEvents) {
+        if (event.is_deleted) continue;
+        if (event.striker_id) careerRuns[event.striker_id] = (careerRuns[event.striker_id] ?? 0) + event.runs_off_bat;
+        if (event.bowler_id && event.is_wicket && !["run_out", "retired_hurt", "retired_out"].includes(event.dismissal_type ?? "")) careerWickets[event.bowler_id] = (careerWickets[event.bowler_id] ?? 0) + 1;
+      }
+      careerCache.current = { key: careerKey, runs: careerRuns, wickets: careerWickets };
+    }
+    careerRuns = { ...careerCache.current.runs };
+    careerWickets = { ...careerCache.current.wickets };
+    for (const event of allInningsEvents) {
+      if (event.is_deleted) continue;
+      if (currentPlayerIds.includes(event.striker_id)) careerRuns[event.striker_id] = (careerRuns[event.striker_id] ?? 0) + event.runs_off_bat;
+      if (currentPlayerIds.includes(event.bowler_id) && event.is_wicket && !["run_out", "retired_hurt", "retired_out"].includes(event.dismissal_type ?? "")) careerWickets[event.bowler_id] = (careerWickets[event.bowler_id] ?? 0) + 1;
+    }
 
     if (!initializedEvents.current) {
       for (const event of events) seenBallEvents.current.add(event.id);
@@ -422,7 +463,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
       if (allowEventTriggers) triggerGraphic(config.test_event, config.theme);
     }
 
-    setData({ match, innings: inningsData as unknown as OverlayInnings | null, teamA, teamB, events, summaryInnings, config });
+    setData({ match, innings: inningsData as unknown as OverlayInnings | null, teamA, teamB, events, summaryInnings, config, careerRuns, careerWickets });
   }, [matchId, triggerGraphic, triggerLowerThird]);
 
   useEffect(() => {
@@ -517,20 +558,20 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const themeId: OverlayThemeId = config.theme === "modern_carbon" || config.theme === "royal_saffron" ? config.theme : "broadcast_blue";
 
   if (themeId === "royal_saffron") {
-    return <RoyalSaffronOverlay match={match} innings={innings} summaryInnings={data.summaryInnings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} graphic={graphic} lowerThird={lowerThird} speedKph={config.speed_kph ?? null} speedVisible={speedVisible} statGraphic={statGraphic} introPhase={introPhase} />;
+    return <RoyalSaffronOverlay match={match} innings={innings} summaryInnings={data.summaryInnings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} showCareerRuns={config.show_career_runs === true} showCareerWickets={config.show_career_wickets === true} careerRuns={data.careerRuns} careerWickets={data.careerWickets} graphic={graphic} lowerThird={lowerThird} speedKph={config.speed_kph ?? null} speedVisible={speedVisible} statGraphic={statGraphic} introPhase={introPhase} />;
   }
 
   return (
     <main className={`jamcric-overlay-canvas${themeId === "modern_carbon" ? " theme-modern-carbon" : " theme-broadcast-blue"}`} aria-label="JamCric broadcast graphics">
       {config.active_graphic === "vs_card" && <VsMatchCard match={match} teamA={teamA} teamB={teamB} matchTitle={matchTitle} />}
       {displaySquad && <TeamSquadGraphic team={displaySquad} matchTitle={matchTitle} tossSummary={tossSummary} />}
-      {config.active_graphic === "none" && config.show_score_bug !== false && <ScoreBug innings={innings} teamA={teamA} teamB={teamB} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} events={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} />}
+      {config.active_graphic === "none" && config.show_score_bug !== false && <ScoreBug innings={innings} teamA={teamA} teamB={teamB} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} events={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} showCareerRuns={config.show_career_runs === true} showCareerWickets={config.show_career_wickets === true} careerRuns={data.careerRuns} careerWickets={data.careerWickets} />}
       {graphic && <BroadcastEventGraphic key={graphic.id} event={graphic.event} theme={themeId} />}
     </main>
   );
 }
 
-function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, battingTeam, bowlingTeam, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, overEvents, allEvents, target, runsNeeded, ballsRemaining, crr, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, matchTitle, activeGraphic, showScoreBug, graphic, lowerThird, speedKph, speedVisible, statGraphic, introPhase }: {
+function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, battingTeam, bowlingTeam, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, overEvents, allEvents, target, runsNeeded, ballsRemaining, crr, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, matchTitle, activeGraphic, showScoreBug, showCareerRuns, showCareerWickets, careerRuns, careerWickets, graphic, lowerThird, speedKph, speedVisible, statGraphic, introPhase }: {
   match: OverlayMatch;
   innings: OverlayInnings | null;
   summaryInnings: OverlayState["summaryInnings"];
@@ -558,6 +599,10 @@ function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, bat
   matchTitle: string;
   activeGraphic: GraphicMode;
   showScoreBug: boolean;
+  showCareerRuns: boolean;
+  showCareerWickets: boolean;
+  careerRuns: Record<string, number>;
+  careerWickets: Record<string, number>;
   graphic: OverlayGraphicState | null;
   lowerThird: LowerThirdData | null;
   speedKph: number | null;
@@ -585,10 +630,10 @@ function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, bat
     {showScore && <>
       <section className="bc-bug is-live" aria-label="Live score bug">
         <div className="bc-bug__team"><span className="bc-bug__logo" style={teamLogoStyle(battingTeam.logo_url)}>{!battingTeam.logo_url && shortName(battingTeam).slice(0, 3)}</span><strong className="bc-bug__code">{shortName(battingTeam)}</strong><b className="bc-bug__score">{runs}-{wickets}</b><span className="bc-bug__overs">{overString(legalBalls, ballsPerOver)}<small>OVR · P{innings?.innings_number ?? 1}</small></span></div>
-        <div className="bc-bug__batters"><div className={`bc-bat ${striker ? "is-strike" : ""} ${striker && allEvents.some((ball) => ball.is_wicket && ball.dismissed_player_id === striker.id) ? "is-dismissed" : ""}`}><span className="bc-bat__name">{striker?.full_name ?? "—"}</span><b className="bc-bat__runs">{strikerStats.runs}<small>({strikerStats.balls})</small></b></div><div className={`bc-bat ${nonStriker && allEvents.some((ball) => ball.is_wicket && ball.dismissed_player_id === nonStriker.id) ? "is-dismissed" : ""}`}><span className="bc-bat__name">{nonStriker?.full_name ?? "—"}</span><b className="bc-bat__runs">{nonStrikerStats.runs}<small>({nonStrikerStats.balls})</small></b></div></div>
+        <div className="bc-bug__batters"><div><div className={`bc-bat ${striker ? "is-strike" : ""} ${striker && allEvents.some((ball) => ball.is_wicket && ball.dismissed_player_id === striker.id) ? "is-dismissed" : ""}`}><span className="bc-bat__name">{striker?.full_name ?? "—"}</span><b className="bc-bat__runs">{strikerStats.runs}<small>({strikerStats.balls})</small></b></div>{showCareerRuns && striker && <small className="bc-career-stat">CAREER {careerRuns[striker.id] ?? 0} RUNS</small>}</div><div><div className={`bc-bat ${nonStriker && allEvents.some((ball) => ball.is_wicket && ball.dismissed_player_id === nonStriker.id) ? "is-dismissed" : ""}`}><span className="bc-bat__name">{nonStriker?.full_name ?? "—"}</span><b className="bc-bat__runs">{nonStrikerStats.runs}<small>({nonStrikerStats.balls})</small></b></div>{showCareerRuns && nonStriker && <small className="bc-career-stat">CAREER {careerRuns[nonStriker.id] ?? 0} RUNS</small>}</div></div>
         <div className={`bc-bug__tile ${statGraphic ? "has-stat-graphic" : ""}`}><b>{statGraphic ? statGraphic.toUpperCase() : target === null ? "TOSS" : `TARGET ${target}`}</b><span>{statGraphic === "Current Run Rate" ? crr : statGraphic === "Required Run Rate" ? (target !== null && ballsRemaining ? ((runsNeeded ?? 0) * ballsPerOver / ballsRemaining).toFixed(2) : "—") : statGraphic === "Need Run" ? `${runsNeeded ?? "—"} OFF ${ballsRemaining}` : statGraphic === "Partnership" ? `${partnershipRuns} RUNS` : statGraphic === "Toss" ? tossSummary : target === null ? tossSummary.replace(/ won the toss.*$/i, "") : `NEED ${runsNeeded} OFF ${ballsRemaining}`}</span><small>{statGraphic ? "LIVE MATCH STATISTICS" : `CRR ${crr} · EXTRAS ${extras}`}</small></div>
         <div className="bc-bug__vs"><span>v {shortName(bowlingTeam)}</span><i className="bc-bug__logo" style={teamLogoStyle(bowlingTeam.logo_url)} /></div>
-        <div className="bc-bug__bowler"><div className={`bc-bug__bowler-stats ${speedVisible ? "is-swapped" : ""}`}><strong className="bc-bowl__name">{bowler?.full_name.split(" ").slice(-1)[0] ?? "Bowler"}</strong><b className="bc-bowl__fig">{bowlerWickets}-{bowlerRuns}<small> ({bowlerOvers})</small></b><strong className="bc-speed">SPEED {speedKph} KPH</strong></div><div className="bc-bug__balls">{thisOver.map((event, index) => <span key={event?.id ?? index} className={`bc-ball ${!event ? "" : event.is_wicket ? "is-wicket" : event.runs_off_bat === 4 ? "is-four" : event.runs_off_bat === 6 ? "is-six" : event.extra_type === "wide" ? "is-wide" : event.runs_off_bat ? "is-run" : "is-dot"}`}>{event ? ballText(event) : ""}</span>)}</div></div>
+        <div className="bc-bug__bowler"><div className={`bc-bug__bowler-stats ${speedVisible ? "is-swapped" : ""}`}><strong className="bc-bowl__name">{bowler?.full_name.split(" ").slice(-1)[0] ?? "Bowler"}</strong><b className="bc-bowl__fig">{bowlerWickets}-{bowlerRuns}<small> ({bowlerOvers})</small></b><strong className="bc-speed">SPEED {speedKph} KPH</strong></div>{showCareerWickets && bowler && <small className="bc-career-stat">CAREER {careerWickets[bowler.id] ?? 0} WICKETS</small>}<div className="bc-bug__balls">{thisOver.map((event, index) => <span key={event?.id ?? index} className={`bc-ball ${!event ? "" : event.is_wicket ? "is-wicket" : event.runs_off_bat === 4 ? "is-four" : event.runs_off_bat === 6 ? "is-six" : event.extra_type === "wide" ? "is-wide" : event.runs_off_bat ? "is-run" : "is-dot"}`}>{event ? ballText(event) : ""}</span>)}</div></div>
       </section>
       {target !== null && <div className="bc-target is-live"><b className="bc-target__label">TARGET {target}</b><span className="bc-target__text">NEED <b>{runsNeeded}</b> RUNS OFF {ballsRemaining} BALLS</span><i className="bc-target__progress" style={{ "--progress": `${target ? Math.min(runs / target, 1) : 0}` } as React.CSSProperties}/></div>}
     </>}
@@ -677,7 +722,7 @@ function PlayerRoleIcon({ role }: { role: string | null | undefined }) {
   return <span className="bc-pcard__role-icon" aria-label={roleLabel(role ?? null)} title={roleLabel(role ?? null)}><svg viewBox="0 0 32 32" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{keeper ? <><path d="M7 14 9 6l7 4 7-4 2 8-2 11h-6l-1-8-1 8H9L7 14Z"/><path d="m9 17 6 2m8-2-6 2"/></> : <>{batter && <><path d="m7 24 4 4 15-15-4-4L7 24Z"/><path d="m19 9 4 4"/></>}{bowler && <><circle cx="11" cy="11" r="6"/><path d="M7 7c4 1 6 4 7 8m-7-6 7 5"/></>}</>}</svg></span>;
 }
 
-function ScoreBug({ innings, teamA, teamB, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, events, allEvents, target, runsNeeded, ballsRemaining, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers }: {
+function ScoreBug({ innings, teamA, teamB, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, events, allEvents, target, runsNeeded, ballsRemaining, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, showCareerRuns, showCareerWickets, careerRuns, careerWickets }: {
   innings: OverlayInnings | null;
   teamA: OverlayTeam;
   teamB: OverlayTeam;
@@ -697,6 +742,10 @@ function ScoreBug({ innings, teamA, teamB, striker, nonStriker, bowler, runs, wi
   bowlerRuns: number;
   bowlerWickets: number;
   bowlerOvers: string;
+  showCareerRuns: boolean;
+  showCareerWickets: boolean;
+  careerRuns: Record<string, number>;
+  careerWickets: Record<string, number>;
 }) {
   const battingTeam = innings?.batting_team_id === teamA.id ? teamA : teamB;
   const bowlingTeam = innings?.bowling_team_id === teamB.id ? teamB : teamA;
@@ -712,8 +761,8 @@ function ScoreBug({ innings, teamA, teamB, striker, nonStriker, bowler, runs, wi
         <strong className="bug-total">{runs}-{wickets}</strong>
       </div>
       <div className="bug-batters">
-        <div className="bug-batter"><span className="bug-strike">{striker ? "▶" : " "}</span><strong>{striker?.full_name ?? "—"}</strong><span className="bug-batter-figures">{strikerRuns.runs}<small>{strikerRuns.balls}</small></span></div>
-        <div className="bug-batter"><span className="bug-strike"/><strong>{nonStriker?.full_name ?? "—"}</strong><span className="bug-batter-figures">{nonStrikerRuns.runs}<small>{nonStrikerRuns.balls}</small></span></div>
+        <div className="bug-batter"><span className="bug-strike">{striker ? "▶" : " "}</span><strong>{striker?.full_name ?? "—"}</strong><span className="bug-batter-figures">{strikerRuns.runs}<small>{strikerRuns.balls}</small>{showCareerRuns && striker && <small className="bug-career-stat">CAREER {careerRuns[striker.id] ?? 0} RUNS</small>}</span></div>
+        <div className="bug-batter"><span className="bug-strike"/><strong>{nonStriker?.full_name ?? "—"}</strong><span className="bug-batter-figures">{nonStrikerRuns.runs}<small>{nonStrikerRuns.balls}</small>{showCareerRuns && nonStriker && <small className="bug-career-stat">CAREER {careerRuns[nonStriker.id] ?? 0} RUNS</small>}</span></div>
       </div>
       <div className="bug-center-pill">
         <div className="bug-context"><span>{target !== null ? `TARGET ${target}` : "TOSS"}</span><strong>{target !== null ? `NEED ${runsNeeded} OFF ${ballsRemaining}` : tossSummary.replace(/ won the toss.*$/i, "")}</strong></div>
@@ -721,7 +770,7 @@ function ScoreBug({ innings, teamA, teamB, striker, nonStriker, bowler, runs, wi
         <TeamMark team={bowlingTeam} small />
       </div>
       <div className="bug-bowler">
-        <div className="bug-bowler-info"><strong>{bowler ? bowler.full_name.split(" ").slice(-1)[0] : "Bowler"}</strong><span><b>{bowlerWickets}-{bowlerRuns}</b><small>{bowlerOvers}</small></span></div>
+        <div className="bug-bowler-info"><strong>{bowler ? bowler.full_name.split(" ").slice(-1)[0] : "Bowler"}</strong><span><b>{bowlerWickets}-{bowlerRuns}</b><small>{bowlerOvers}</small>{showCareerWickets && bowler && <small className="bug-career-stat">CAREER {careerWickets[bowler.id] ?? 0} W</small>}</span></div>
         <div className="bug-balls">{overSlots.map((event, index) => <span key={event?.id ?? index} className={event ? event.is_wicket ? "ball-wicket" : event.runs_off_bat === 4 ? "ball-four" : event.runs_off_bat === 6 ? "ball-six" : event.extra_type ? "ball-extra" : "" : "ball-empty"}>{event ? ballText(event) : ""}</span>)}</div>
       </div>
     </section>

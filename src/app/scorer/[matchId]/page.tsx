@@ -83,7 +83,7 @@ export default async function MatchScorerPage({
   const supabase = await createClient();
   const [{ data: matchData, error: matchError }, { data: inningsData }, { data: { user } }] = await Promise.all([
     supabase.from("matches")
-      .select("id, created_by, team_a_id, team_b_id, total_overs, balls_per_over, cricket_format, venue, status, rules_config, winner_team_id, result_summary, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url)")
+      .select("id, created_by, team_a_id, team_b_id, total_overs, balls_per_over, cricket_format, venue, match_date, status, rules_config, winner_team_id, result_summary, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url)")
       .eq("id", params.matchId)
       .maybeSingle(),
     supabase.from("innings").select("*").eq("match_id", params.matchId).order("innings_number", { ascending: false }).limit(1).maybeSingle(),

@@ -40,6 +40,7 @@ export interface ScorerMatch {
   balls_per_over: number | null;
   cricket_format: string;
   venue: string | null;
+  match_date?: string | null;
   status: string;
   rules_config: ScorerRules | null;
   winner_team_id?: string | null;
@@ -102,6 +103,11 @@ export interface ScorerEvent {
   fielder_id: string | null;
   commentary: string | null;
   is_deleted: boolean;
+}
+
+interface ScoreboardInningsData {
+  innings: ScorerInnings;
+  events: ScorerEvent[];
 }
 
 interface ScorerConsoleProps {
@@ -209,6 +215,20 @@ function bowlerFigures(events: ScorerEvent[], playerId: string, ballsPerOver: nu
   };
 }
 
+function detailedBowlerFigures(events: ScorerEvent[], playerId: string, ballsPerOver: number) {
+  const spell = activeEvents(events).filter((event) => event.bowler_id === playerId);
+  const legalBalls = spell.filter((event) => event.is_legal_delivery).length;
+  const runs = spell.reduce((sum, event) => sum + event.runs_off_bat + ((event.extra_type === "wide" || event.extra_type === "no_ball") ? event.extra_runs : 0), 0);
+  const wickets = spell.filter((event) => event.is_wicket && !["run_out", "retired_hurt", "retired_out"].includes(event.dismissal_type ?? "")).length;
+  const overs = Array.from(new Set(spell.filter((event) => event.is_legal_delivery).map((event) => event.over_number)));
+  const maidens = overs.filter((over) => {
+    const balls = spell.filter((event) => event.over_number === over);
+    return balls.filter((event) => event.is_legal_delivery).length === ballsPerOver
+      && balls.reduce((sum, event) => sum + event.runs_off_bat + ((event.extra_type === "wide" || event.extra_type === "no_ball") ? event.extra_runs : 0), 0) === 0;
+  }).length;
+  return { legalBalls, runs, wickets, maidens, economy: legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00" };
+}
+
 export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
   const router = useRouter();
   const [match, setMatch] = useState(initialMatch);
@@ -239,6 +259,12 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const [overlayTheme, setOverlayTheme] = useState<OverlayTheme>("broadcast_blue");
   const [overlayBusy, setOverlayBusy] = useState(false);
   const [overlayError, setOverlayError] = useState("");
+  const [selectedSpeed, setSelectedSpeed] = useState<number | null>(null);
+  const [selectedGraphic, setSelectedGraphic] = useState<string | null>(null);
+  const [scoreboard, setScoreboard] = useState<ScoreboardInningsData[]>([]);
+  const [scoreboardTab, setScoreboardTab] = useState<"scoreboard" | "overs">("scoreboard");
+  const [scoreboardBusy, setScoreboardBusy] = useState(false);
+  const [showScoreboard, setShowScoreboard] = useState(false);
 
   useEffect(() => {
     if (!showStudio) return;
@@ -544,7 +570,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     }
   }
 
-  async function saveOverlayConfig(values: { active_graphic?: OverlayGraphicMode; theme?: OverlayTheme; test_event?: OverlayTestEvent; test_event_ts?: number }) {
+  async function saveOverlayConfig(values: { active_graphic?: OverlayGraphicMode; theme?: OverlayTheme; test_event?: OverlayTestEvent; test_event_ts?: number; speed_kph?: number; speed_event_ts?: number; graphic_request?: string; graphic_request_ts?: number }) {
     if (!canControl) return;
     setOverlayBusy(true);
     setOverlayError("");
@@ -571,6 +597,70 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
 
   function triggerTestGraphic(event: OverlayTestEvent) {
     void saveOverlayConfig({ test_event: event, test_event_ts: Date.now() });
+  }
+
+  function triggerSpeed(speed: number) {
+    setSelectedSpeed(speed);
+    void saveOverlayConfig({ speed_kph: speed, speed_event_ts: Date.now() });
+  }
+
+  function triggerBroadcastGraphic(key: string) {
+    const next = selectedGraphic === key ? "clear" : key;
+    setSelectedGraphic(next === "clear" ? null : key);
+    void saveOverlayConfig({ graphic_request: next, graphic_request_ts: Date.now() });
+  }
+
+  async function openScoreboard() {
+    setShowScoreboard(true);
+    if (scoreboard.length) return;
+    setScoreboardBusy(true);
+    try {
+      const client = createClient();
+      const { data: inningsRows, error: inningsError } = await client.from("innings").select("*").eq("match_id", match.id).order("innings_number", { ascending: true });
+      if (inningsError) throw inningsError;
+      const rows = await Promise.all((inningsRows ?? []).map(async (row) => {
+        const { data: ballRows, error: ballError } = await client.from("ball_events").select("*").eq("innings_id", row.id).order("ball_sequence", { ascending: true });
+        if (ballError) throw ballError;
+        return { innings: row as unknown as ScorerInnings, events: (ballRows ?? []) as unknown as ScorerEvent[] };
+      }));
+      setScoreboard(rows);
+    } catch (loadError) {
+      setOverlayError(getError(loadError));
+    } finally {
+      setScoreboardBusy(false);
+    }
+  }
+
+  function exportDesignedPdf() {
+    const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
+    const inningsCards = scoreboard.map(({ innings: score, events: rawEvents }) => {
+      const balls = activeEvents(rawEvents);
+      const battingSide = teams.find((team) => team.id === score.batting_team_id) ?? teamA;
+      const battingRows = Array.from(new Set(balls.map((ball) => ball.striker_id))).map((playerId) => {
+        const player = teams.flatMap((team) => team.players).find((entry) => entry.id === playerId);
+        const faced = balls.filter((ball) => ball.striker_id === playerId && ball.extra_type !== "wide");
+        const dismissal = balls.find((ball) => ball.is_wicket && ball.dismissed_player_id === playerId);
+        const runs = faced.reduce((sum, ball) => sum + ball.runs_off_bat, 0);
+        const fours = faced.filter((ball) => ball.runs_off_bat === 4).length;
+        const sixes = faced.filter((ball) => ball.runs_off_bat === 6).length;
+        return `<tr><td>${escapeHtml(player?.full_name ?? "Batter")}</td><td>${dismissal ? escapeHtml(dismissal.dismissal_type?.replaceAll("_", " ") ?? "out") : "not out"}</td><td>${runs}</td><td>${faced.length}</td><td>${fours}</td><td>${sixes}</td><td>${faced.length ? (runs * 100 / faced.length).toFixed(1) : "0.0"}</td></tr>`;
+      }).join("");
+      const bowlingRows = Array.from(new Set(balls.map((ball) => ball.bowler_id))).map((playerId) => {
+        const player = teams.flatMap((team) => team.players).find((entry) => entry.id === playerId);
+        const figures = detailedBowlerFigures(balls, playerId, ballsPerOver);
+        return { name: player?.full_name ?? "Bowler", ...figures };
+      }).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs);
+      const bowlingTable = bowlingRows.map((bowler) => `<tr><td>${escapeHtml(bowler.name)}</td><td>${overText(bowler.legalBalls, ballsPerOver)}</td><td>${bowler.maidens}</td><td>${bowler.runs}</td><td>${bowler.wickets}</td><td>${bowler.economy}</td></tr>`).join("");
+      const topBowler = bowlingRows[0];
+      const fall = balls.filter((ball) => ball.is_wicket).map((ball, index) => `${index + 1} — ${ball.over_number}.${ball.ball_in_over}, ${balls.slice(0, balls.indexOf(ball) + 1).reduce((sum, item) => sum + item.runs_off_bat + item.extra_runs, 0)}`).join(" · ") || "No wickets";
+      const extras = balls.reduce((sum, ball) => sum + ball.extra_runs, 0);
+      return `<section class="innings"><h2>INNINGS ${score.innings_number} · ${escapeHtml(battingSide.name)}</h2><table><thead><tr><th>Batter</th><th>Dismissal</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>${battingRows}</tbody></table><h3>Bowling</h3><table><thead><tr><th>Bowler</th><th>Overs</th><th>Maidens</th><th>Runs</th><th>Wickets</th><th>Economy</th></tr></thead><tbody>${bowlingTable}</tbody></table><p>Top bowling performer · <b>${escapeHtml(topBowler?.name ?? "—")}</b>${topBowler ? ` · ${topBowler.wickets}/${topBowler.runs} · Econ ${topBowler.economy}` : ""}</p><p>Extras <b>${extras}</b> · Overs <b>${overText(score.legal_balls, ballsPerOver)}</b> · Total <b>${score.total_runs}/${score.wickets}</b></p><p>Fall of wickets · ${escapeHtml(fall)}</p></section>`;
+    }).join("");
+    const win = window.open("", "_blank");
+    if (!win) { setOverlayError("Allow pop-ups to print or save the match summary as PDF."); return; }
+    const matchDate = match.match_date ? new Date(match.match_date).toLocaleDateString() : new Date().toLocaleDateString();
+    win.document.write(`<!doctype html><html><head><title>JamCric · ${escapeHtml(match.venue ?? "Match Summary")}</title><style>@page{size:A4;margin:14mm}*{box-sizing:border-box}body{margin:0;background:#eef2ff;color:#101a35;font:14px Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.hero{padding:24px 28px;color:#fff;background:linear-gradient(120deg,#153a9a,#071347);border-bottom:8px solid #f59e0b}.hero small{letter-spacing:.2em;color:#fde68a}.hero h1{margin:10px 0;font-size:28px}.hero p{margin:0;color:#dbeafe}.result{margin:18px 0;padding:14px;text-align:center;color:#211000;background:linear-gradient(90deg,#fbbf24,#fb923c);font-size:20px;font-weight:900;text-transform:uppercase}.innings{margin-top:18px;padding:18px;background:white;border:1px solid #cbd5e1;border-radius:12px;break-inside:avoid}.innings h2{margin:0 0 12px;color:#173c98;font-size:18px}table{width:100%;border-collapse:collapse}th{padding:8px;background:#e7edff;text-align:left;color:#23396b}td{padding:8px;border-bottom:1px solid #e2e8f0}p{line-height:1.6}.foot{margin-top:22px;padding:12px;color:#475569;border-top:1px solid #cbd5e1}</style></head><body><header class="hero"><small>JAMCRIC · CHAMPIONSHIP ROYAL & SAFFRON</small><h1>${escapeHtml(teamA.name)} vs ${escapeHtml(teamB.name)}</h1><p>${escapeHtml(match.venue || "Venue not set")} · ${matchDate}</p></header><div class="result">${escapeHtml(match.result_summary || "Match Summary")}</div>${inningsCards}<footer class="foot">Your Cricket. Your Score. Your Game.</footer><script>window.onload=()=>window.print()</script></body></html>`);
+    win.document.close();
   }
 
   function openActivePicker(role: "striker" | "non_striker" | "bowler") {
@@ -818,6 +908,14 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
           <button type="button" disabled={!canScore || !innings.striker_id || !innings.non_striker_id || !innings.current_bowler_id} onClick={() => { setDismissedPlayerId(innings.striker_id ?? ""); setIncomingPlayerId(""); setShowWicketPanel(true); }} className="min-h-12 rounded-xl bg-rose-600 text-sm font-black text-white transition hover:bg-rose-500 disabled:opacity-40">OUT · WICKET</button>
           <button type="button" onClick={() => setShowStudio(true)} className="min-h-12 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.08] text-xs font-black text-emerald-200">Studio / Squad</button>
         </div>
+        <div className="mt-3 rounded-xl border border-white/10 bg-[#0B1120] p-3">
+          <p className="mb-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Ball speed</p>
+          <div className="flex flex-wrap gap-2">{[80, 100, 115, 120, 130, 140].map((speed) => <button key={speed} type="button" disabled={!canControl || overlayBusy} aria-pressed={selectedSpeed === speed} onClick={() => triggerSpeed(speed)} className={`rounded-full border px-3 py-2 text-xs font-black transition ${selectedSpeed === speed ? "border-amber-300 bg-amber-300 text-[#111827]" : "border-amber-300/25 bg-amber-300/[0.07] text-amber-100 hover:bg-amber-300/15"}`}>{speed} KPH</button>)}</div>
+        </div>
+        <div className="mt-3 rounded-xl border border-white/10 bg-[#0B1120] p-3">
+          <p className="mb-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Theme 3 quick graphics</p>
+          <div className="flex flex-wrap gap-2">{[{ key: "striker", label: "Striker Batsman" }, { key: "non_striker", label: "Non-Striker Batsman" }, { key: "bowler", label: "Bowler" }, { key: "Toss", label: "Toss" }, { key: "Need Run", label: "Need Run" }, { key: "Current Run Rate", label: "Current Run Rate" }, { key: "Required Run Rate", label: "Required Run Rate" }, { key: "Partnership", label: "Partnership" }, { key: "Scorecard", label: "Scorecard" }, { key: "Batting Score", label: "Batting Score" }, { key: "Bowling Score", label: "Bowling Score" }, { key: "Match Summary", label: "Match Summary" }, { key: "Team Squads", label: "Team Squads" }, { key: "team_a_squad", label: `${shortTeam(teamA)} Squad` }, { key: "team_b_squad", label: `${shortTeam(teamB)} Squad` }, { key: "Two Team Comparison", label: "Two Team Comparison" }, { key: "Dismissal Summary", label: "Dismissal Summary" }].map(({ key, label }) => <button key={key} type="button" disabled={!canControl || overlayBusy} aria-pressed={selectedGraphic === key} onClick={() => triggerBroadcastGraphic(key)} className={`rounded-lg border px-3 py-2 text-[11px] font-bold transition ${selectedGraphic === key ? "border-amber-300/60 bg-amber-300/15 text-amber-100" : "border-white/10 text-slate-300 hover:border-white/20 hover:bg-white/5"}`}>{label}</button>)}</div>
+        </div>
         {targetReached || inningsOverLimit || battingAllOut || isInningsComplete || isMatchComplete ? <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-center text-xs font-semibold text-amber-100">{isMatchComplete ? match.result_summary || "Match completed." : targetReached ? "Target reached — match completed." : inningsOverLimit ? "All allotted overs are complete." : battingAllOut ? "The batting side is all out." : "This innings is complete."}</p> : null}
       </section>
 
@@ -826,9 +924,11 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       {canControl && activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} search={activePickerSearch} onSearch={setActivePickerSearch} jersey={activePickerJersey} onJerseyChange={setActivePickerJersey} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} canAdd={canAddFromActivePicker} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} onAdd={() => void addActivePickerPlayer()} />}
 
       {canControl && showStudio && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowStudio(false); }}><section className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-white/10 bg-[#0B1120] p-4 shadow-2xl sm:rounded-2xl sm:p-5"><header className="mb-4 flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-emerald-300">Quick controls</p><h2 className="mt-1 text-lg font-bold text-white">Studio &amp; Squad</h2></div><button type="button" onClick={() => setShowStudio(false)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></header>
-        <div className="mb-4 grid gap-2 sm:grid-cols-2"><button type="button" onClick={() => void copyOverlayUrl()} className="min-h-11 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] px-3 text-sm font-bold text-emerald-200">{copied ? "Copied OBS / PRISM URL" : "Copy OBS / PRISM Overlay URL"}</button><Link href={`/overlay/${match.id}`} target="_blank" className="flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-3 text-sm font-semibold text-slate-200">Preview Overlay</Link></div>
+        <div className="mb-4 grid gap-2 sm:grid-cols-3"><button type="button" onClick={() => void copyOverlayUrl()} className="min-h-11 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] px-3 text-sm font-bold text-emerald-200">{copied ? "Copied OBS / PRISM URL" : "Copy PRISM / OBS Overlay Link"}</button><button type="button" onClick={() => void openScoreboard()} className="min-h-11 rounded-lg border border-amber-300/30 bg-amber-300/[0.08] px-3 text-sm font-bold text-amber-100">Scoreboard</button><Link href={`/overlay/${match.id}`} target="_blank" className="flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-3 text-sm font-semibold text-slate-200">Preview Overlay</Link></div>
         <section className="mb-4 rounded-2xl border border-white/10 bg-[#111a2b] p-4"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-amber-300">Broadcast graphics</p><h3 className="mt-1 font-bold text-white">On-air graphic</h3></div>{overlayBusy && <span className="text-xs text-slate-400">Saving…</span>}</div><div className="mt-3 rounded-xl border border-emerald-300/15 bg-[#0B1120] p-3"><p className="mb-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Broadcast Overlay Theme</p><div role="group" aria-label="Broadcast Overlay Theme" className="grid grid-cols-2 gap-2">{overlayThemes.map(({ id }) => <button key={id} type="button" disabled={overlayBusy} aria-pressed={overlayTheme === id} onClick={() => void saveOverlayConfig({ theme: id })} className={`min-h-11 rounded-lg border px-2 text-xs font-bold transition disabled:opacity-50 ${overlayTheme === id ? "border-emerald-300/60 bg-emerald-400/15 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.12)]" : "border-white/10 text-slate-300 hover:bg-white/[0.04]"}`}>{overlayThemeLabels[id]}</button>)}</div></div><div className="mt-3 grid gap-2 sm:grid-cols-3">{([{ mode: "vs_card", label: "Show VS Match Card" }, { mode: "team_a_squad", label: `Show ${shortTeam(teamA)} Squad` }, { mode: "team_b_squad", label: `Show ${shortTeam(teamB)} Squad` }] as const).map(({ mode, label }) => <button key={mode} type="button" disabled={overlayBusy} aria-pressed={activeGraphic === mode} onClick={() => toggleOverlayGraphic(mode)} className={`min-h-11 rounded-lg border px-3 text-xs font-bold transition disabled:opacity-50 ${activeGraphic === mode ? "border-emerald-300/50 bg-emerald-400/15 text-emerald-200" : "border-white/10 text-slate-300 hover:bg-white/[0.04]"}`}>{label}{activeGraphic === mode ? " · ON" : ""}</button>)}</div><div className="mt-4 border-t border-white/[0.07] pt-3"><p className="mb-2 text-[10px] font-black uppercase tracking-wide text-slate-400">Test overlay effects</p><div className="grid grid-cols-3 gap-2">{([{ event: "FOUR", label: "Test 4" }, { event: "SIX", label: "Test 6" }, { event: "WICKET", label: "Test Wicket" }] as const).map(({ event, label }) => <button key={event} type="button" disabled={overlayBusy} onClick={() => triggerTestGraphic(event)} className="min-h-10 rounded-lg border border-amber-300/20 bg-amber-400/[0.07] text-xs font-black text-amber-200 disabled:opacity-50">{label}</button>)}</div></div>{overlayError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.08] px-3 py-2 text-xs text-rose-200">{overlayError}</p>}</section>
         <ManageSquad teamA={teamA} teamB={teamB} quickAddTeamId={quickAddTeamId} onQuickAddTeamChange={setQuickAddTeamId} name={quickAddName} onNameChange={setQuickAddName} jersey={quickAddJersey} onJerseyChange={setQuickAddJersey} onToggle={(teamId, playerId) => void toggleMatchPlayer(teamId, playerId)} onAdd={quickAddPlayer} busy={busy} /><div className="mt-4 grid gap-2 sm:grid-cols-2">{innings.innings_number === 1 && !isInningsComplete && <button type="button" disabled={busy} onClick={() => void endFirstInnings()} className="min-h-11 rounded-lg border border-amber-400/20 text-sm font-bold text-amber-200 disabled:opacity-50">End 1st Innings &amp; Set Target</button>}{innings.innings_number === 2 && !isMatchComplete && <button type="button" disabled={busy} onClick={() => void endMatchManually()} className="min-h-11 rounded-lg border border-rose-400/20 text-sm font-bold text-rose-200 disabled:opacity-50">End Match</button>}</div></section></div>}
+
+      {showScoreboard && <div className="fixed inset-0 z-[80] overflow-y-auto bg-[#020617]/95 p-3 sm:p-8"><section className="mx-auto max-w-6xl overflow-hidden rounded-2xl border border-blue-200/20 bg-[#071347] shadow-2xl"><header className="flex flex-wrap items-center justify-between gap-3 border-b-4 border-amber-400 bg-gradient-to-r from-[#1848cc] to-[#071347] p-5"><div><p className="text-[10px] font-black tracking-[.22em] text-amber-200">JAMCRIC · ROYAL &amp; SAFFRON</p><h2 className="mt-1 text-2xl font-black text-white">{teamA.name} <span className="text-amber-300">vs</span> {teamB.name}</h2><p className="mt-1 text-xs text-blue-100">{match.venue || "Venue not set"} · {match.cricket_format}</p></div><div className="flex gap-2"><button type="button" onClick={exportDesignedPdf} disabled={scoreboardBusy || !scoreboard.length} className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-black text-[#211000] disabled:opacity-50">Export Designed PDF</button><button type="button" onClick={() => setShowScoreboard(false)} className="h-10 w-10 rounded-lg border border-white/20 text-xl text-white">×</button></div></header><nav className="flex gap-2 border-b border-white/10 p-3"><button type="button" onClick={() => setScoreboardTab("scoreboard")} className={`rounded-lg px-4 py-2 text-sm font-bold ${scoreboardTab === "scoreboard" ? "bg-white text-blue-950" : "text-blue-100 hover:bg-white/10"}`}>Scoreboard</button><button type="button" onClick={() => setScoreboardTab("overs")} className={`rounded-lg px-4 py-2 text-sm font-bold ${scoreboardTab === "overs" ? "bg-white text-blue-950" : "text-blue-100 hover:bg-white/10"}`}>Overs</button></nav>{scoreboardBusy ? <p className="p-8 text-center text-blue-100">Loading both innings…</p> : !scoreboard.length ? <p className="p-8 text-center text-blue-100">No innings data available.</p> : <div className="space-y-5 p-4 sm:p-6">{scoreboard.map(({ innings: score, events: eventRows }) => { const balls = activeEvents(eventRows); const side = teams.find((team) => team.id === score.batting_team_id) ?? teamA; const batterIds = Array.from(new Set(balls.map((ball) => ball.striker_id))); const extras = balls.reduce((sum, ball) => sum + ball.extra_runs, 0); const falls = balls.filter((ball) => ball.is_wicket); return <article key={score.id} className="overflow-hidden rounded-xl border border-blue-200/20 bg-white text-slate-900"><header className="flex items-center justify-between bg-[#11329e] px-4 py-3 text-white"><h3 className="font-black">{score.innings_number}{score.innings_number === 1 ? "ST" : "ND"} INNINGS · {side.name}</h3><b className="text-xl tabular-nums">{score.total_runs}/{score.wickets}</b></header>{scoreboardTab === "scoreboard" ? <><div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="bg-blue-50 uppercase text-blue-900"><tr>{["Batter", "Dismissal", "R", "B", "4s", "6s", "SR"].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody>{batterIds.map((playerId) => { const player = teams.flatMap((entry) => entry.players).find((entry) => entry.id === playerId); const faced = balls.filter((ball) => ball.striker_id === playerId && ball.extra_type !== "wide"); const r = faced.reduce((sum, ball) => sum + ball.runs_off_bat, 0); const dismissal = balls.find((ball) => ball.is_wicket && ball.dismissed_player_id === playerId); return <tr key={playerId} className="border-t border-slate-200"><td className="px-3 py-2 font-bold">{player?.full_name ?? "Batter"}</td><td className="px-3 py-2 capitalize text-slate-500">{dismissal?.dismissal_type?.replaceAll("_", " ") ?? "not out"}</td><td className="px-3 py-2 font-black">{r}</td><td className="px-3 py-2">{faced.length}</td><td className="px-3 py-2">{faced.filter((ball) => ball.runs_off_bat === 4).length}</td><td className="px-3 py-2">{faced.filter((ball) => ball.runs_off_bat === 6).length}</td><td className="px-3 py-2">{faced.length ? (r * 100 / faced.length).toFixed(1) : "0.0"}</td></tr>; })}</tbody></table></div><h4 className="border-t border-slate-200 px-4 pt-3 text-xs font-black uppercase tracking-wider text-blue-900">Bowling</h4><div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="bg-blue-50 uppercase text-blue-900"><tr>{["Bowler", "Overs", "Maidens", "Runs", "Wickets", "Economy"].map((label) => <th key={label} className="px-3 py-2">{label}</th>)}</tr></thead><tbody>{Array.from(new Set(balls.map((ball) => ball.bowler_id))).map((playerId) => { const player = teams.flatMap((entry) => entry.players).find((entry) => entry.id === playerId); const figures = detailedBowlerFigures(balls, playerId, ballsPerOver); return <tr key={playerId} className="border-t border-slate-200"><td className="px-3 py-2 font-bold">{player?.full_name ?? "Bowler"}</td><td className="px-3 py-2">{overText(figures.legalBalls, ballsPerOver)}</td><td className="px-3 py-2">{figures.maidens}</td><td className="px-3 py-2">{figures.runs}</td><td className="px-3 py-2">{figures.wickets}</td><td className="px-3 py-2">{figures.economy}</td></tr>; })}</tbody></table></div><p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-600">Extras <b>{extras}</b> · Overs <b>{overText(score.legal_balls, ballsPerOver)}</b> · Fall of wickets: {falls.length ? falls.map((ball, index) => `${index + 1} (${ball.over_number}.${ball.ball_in_over})`).join(" · ") : "—"}</p></> : <div className="grid gap-3 p-4 sm:grid-cols-2">{Array.from(new Set(balls.map((ball) => ball.over_number))).map((over) => { const overBalls = balls.filter((ball) => ball.over_number === over); const total = overBalls.reduce((sum, ball) => sum + ball.runs_off_bat + ball.extra_runs, 0); return <section key={over} className="rounded-lg border border-slate-200 p-3"><div className="mb-2 flex justify-between font-black text-blue-950"><span>Ov {over}</span><span>{total} runs</span></div><div className="flex flex-wrap gap-1.5">{overBalls.map((ball) => { const label = ball.is_wicket ? "OUT" : ball.extra_type === "wide" ? "WD" : ball.extra_type === "no_ball" ? "NB" : String(ball.runs_off_bat); const style = ball.is_wicket ? "bg-rose-600 text-white" : ball.runs_off_bat === 4 ? "bg-orange-400 text-slate-950" : ball.runs_off_bat === 6 ? "bg-sky-500 text-white" : "bg-slate-100 text-slate-800"; return <span key={ball.id} className={`grid h-8 min-w-8 place-items-center rounded-md px-2 text-xs font-black ${style}`}>{label}</span>; })}</div></section>; })}</div>}</article>; })}</div>}{scoreboardTab === "scoreboard" && scoreboard.map(({ innings: summaryInnings, events: summaryRows }) => { const summaryBalls = activeEvents(summaryRows); const ids = Array.from(new Set(summaryBalls.map((ball) => ball.bowler_id))); const bestId = ids.sort((a, b) => { const aFigures = detailedBowlerFigures(summaryBalls, a, ballsPerOver); const bFigures = detailedBowlerFigures(summaryBalls, b, ballsPerOver); return bFigures.wickets - aFigures.wickets || aFigures.runs - bFigures.runs; })[0]; if (!bestId) return null; const bestPlayer = teams.flatMap((team) => team.players).find((player) => player.id === bestId); const bestFigures = detailedBowlerFigures(summaryBalls, bestId, ballsPerOver); return <p key={`top-bowler-${summaryInnings.id}`} className="mx-4 rounded-lg border border-amber-300/25 bg-amber-300/10 px-4 py-3 text-sm text-amber-100"><b>Top bowling performer · Innings {summaryInnings.innings_number}:</b> {bestPlayer?.full_name ?? "Bowler"} · {bestFigures.wickets}/{bestFigures.runs} · Econ {bestFigures.economy}</p>; })}<div className="border-t border-white/10 px-5 py-3 text-right text-xs text-blue-200">Match result · {match.result_summary || "In progress"}</div></section></div>}
 
       {error && <p role="alert" className="fixed bottom-2 left-2 right-2 z-[90] mx-auto max-w-lg rounded-xl border border-rose-400/20 bg-[#3b1015] px-4 py-3 text-sm leading-5 text-rose-100 shadow-xl">{error}</p>}
       {notice && <p role="status" className="fixed bottom-2 left-2 right-2 z-[90] mx-auto max-w-lg rounded-xl border border-emerald-400/20 bg-[#063b2e] px-4 py-3 text-sm leading-5 text-emerald-100 shadow-xl">{notice}</p>}

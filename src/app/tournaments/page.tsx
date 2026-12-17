@@ -30,7 +30,7 @@ export default async function TournamentsPage() {
       <div aria-hidden="true" className="absolute -right-10 -top-16 h-72 w-72 rounded-full border border-amber-300/10"><div className="absolute inset-8 rounded-full border border-amber-300/10" /></div>
     </header>
 
-    <CreateTournamentForm ownerId={user.id} />
+    <CreateTournamentForm />
     {error && <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-300/10 p-4 text-sm text-rose-200">Could not load tournaments: {error.message}</p>}
     {data?.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {data.map((item) => {

@@ -7,7 +7,7 @@ import { uploadImage } from "@/lib/supabase/storage";
 
 const inputClass = "min-h-11 w-full rounded-lg border border-amber-100/10 bg-[#090f27] px-3 text-sm text-white outline-none focus:border-amber-300/50";
 
-export default function CreateTournamentForm({ ownerId }: { ownerId: string }) {
+export default function CreateTournamentForm() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [overs, setOvers] = useState("10");
@@ -18,14 +18,25 @@ export default function CreateTournamentForm({ ownerId }: { ownerId: string }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setBusy(true);
     try {
+      const supabase = createClient();
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!user) throw new Error("Please sign in again before creating a tournament.");
+
+      // No storage request is made unless a logo file was selected.
       const logoUrl = logoFile ? await uploadImage(logoFile, "tournament-logos") : null;
-      const { data, error: saveError } = await createClient().from("tournaments").insert({
-        owner_id: ownerId, name: name.trim(), logo_url: logoUrl,
-        overs_per_innings: Number(overs), overlay_mode: "live_score",
+      const { data, error: saveError } = await supabase.from("tournaments").insert({
+        owner_id: user.id,
+        name: name.trim(),
+        overs_per_innings: Number(overs),
+        logo_url: logoUrl,
       }).select("id").single();
-      if (saveError) throw saveError;
+      if (saveError) throw new Error(`Could not create tournament: ${saveError.message}`);
       router.push(`/tournaments/${data.id}`); router.refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not create the tournament."); }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setError(message.startsWith("Could not create tournament:") ? message : `Could not create tournament: ${message}`);
+    }
     finally { setBusy(false); }
   }
 

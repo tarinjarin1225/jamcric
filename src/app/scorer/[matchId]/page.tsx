@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 interface PlayerRelation {
   id: string;
   full_name: string;
+  player_code: string;
   jersey_number: number | null;
   avatar_url: string | null;
   batting_style: string | null;
@@ -114,10 +115,10 @@ export default async function MatchScorerPage({
   const innings = inningsData as unknown as ScorerInnings;
   const [{ data: rosterData }, { data: matchSquadData }, { data: eventData }] = await Promise.all([
     supabase.from("team_players")
-      .select("team_id, player_id, players(id, full_name, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
+      .select("team_id, player_id, players(id, full_name, player_code, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
       .in("team_id", [match.team_a_id, match.team_b_id]),
     supabase.from("match_squads")
-      .select("team_id, player_id, is_playing_xi, players(id, full_name, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
+      .select("team_id, player_id, is_playing_xi, players(id, full_name, player_code, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
       .eq("match_id", params.matchId),
     supabase.from("ball_events").select("*").eq("innings_id", innings.id).order("ball_sequence", { ascending: true }),
   ]);

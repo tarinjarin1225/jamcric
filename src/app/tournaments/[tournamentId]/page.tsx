@@ -22,24 +22,23 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
   const { data: tournament } = await supabase.from("tournaments").select("*").eq("id", params.tournamentId).eq("owner_id", user.id).maybeSingle();
   if (!tournament) notFound();
 
-  const [{ data: allTeamData }, { data: linkData }, { data: matchData }, { data: playerData }] = await Promise.all([
+  const [{ data: allTeamData }, { data: linkData }, { data: matchData }] = await Promise.all([
     supabase.from("teams").select("id, name, short_name, logo_url").eq("owner_id", user.id).order("name"),
     supabase.from("tournament_teams").select("team_id").eq("tournament_id", tournament.id),
     supabase.from("matches").select("id, status, winner_team_id, result_summary, team_a_id, team_b_id, match_date, venue, total_overs, balls_per_over").eq("tournament_id", tournament.id).order("match_date", { ascending: false }),
-    supabase.from("players").select("id, full_name").eq("created_by", user.id).order("full_name"),
   ]);
   const allTeams = (allTeamData ?? []) as TeamRow[];
   const linkedIds = (linkData ?? []).map((row) => row.team_id);
   const linkedTeams = allTeams.filter((team) => linkedIds.includes(team.id));
   let rosterData: unknown[] = [];
   if (linkedIds.length) {
-    const result = await supabase.from("team_players").select("team_id, player_id, players(id, full_name)").in("team_id", linkedIds);
+    const result = await supabase.from("team_players").select("team_id, player_id, added_by, players(id, full_name, player_code, created_by)").in("team_id", linkedIds);
     rosterData = (result.data ?? []) as unknown[];
   }
-  const rosterRows = rosterData as Array<{ team_id: string; player_id: string; players: Relation<{ id: string; full_name: string }> }>;
+  const rosterRows = rosterData as Array<{ team_id: string; player_id: string; added_by: string | null; players: Relation<{ id: string; full_name: string; player_code: string; created_by: string | null }> }>;
   const roster: TournamentRoster[] = linkedTeams.map((team) => ({
     team,
-    players: rosterRows.filter((row) => row.team_id === team.id).flatMap((row) => { const player = one(row.players); return player ? [{ id: player.id, full_name: player.full_name }] : []; }),
+    players: rosterRows.filter((row) => row.team_id === team.id).flatMap((row) => { const player = one(row.players); return player ? [{ id: player.id, full_name: player.full_name, player_code: player.player_code, created_by: player.created_by, added_by: row.added_by }] : []; }),
   }));
   const rawMatches = (matchData ?? []) as Array<{ id: string; status: string; winner_team_id: string | null; result_summary: string | null; team_a_id: string; team_b_id: string; match_date: string | null; venue: string | null; total_overs: number; balls_per_over: number | null }>;
   const teamNames = new Map(allTeams.map((team) => [team.id, team.short_name || team.name]));
@@ -70,7 +69,7 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
     </header>
 
     <TournamentBroadcastController tournamentId={tournament.id} activeMode={tournament.overlay_mode ?? "live_score"} />
-    <TournamentManager tournamentId={tournament.id} ownerId={user.id} allTeams={allTeams} tournamentTeams={roster} availablePlayers={(playerData ?? []) as Array<{ id: string; full_name: string }>} />
+    <TournamentManager tournamentId={tournament.id} ownerId={user.id} allTeams={allTeams} tournamentTeams={roster} />
 
     <section className="rounded-2xl border border-amber-100/10 bg-[#111a35] p-4 sm:p-5"><div className="mb-4"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">Tournament fixtures</p><h2 className="mt-1 text-xl font-black text-white">Create a match in this tournament</h2></div><MatchCreateForm teams={matchFormTeams} userId={user.id} tournamentId={tournament.id} defaultOvers={tournament.overs_per_innings ?? 10} initialTheme="royal_saffron" /></section>
 

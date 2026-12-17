@@ -9,6 +9,7 @@ import { overlayThemes, type OverlayThemeId } from "@/lib/overlayThemes";
 export interface ScorerPlayer {
   id: string;
   full_name: string;
+  player_code: string;
   jersey_number: number | null;
   avatar_url: string | null;
   batting_style: string | null;
@@ -180,7 +181,7 @@ function shortTeam(team: ScorerTeam) {
 }
 
 function playerLabel(player: ScorerPlayer) {
-  return `${player.jersey_number !== null ? `#${player.jersey_number} · ` : ""}${player.full_name}`;
+  return `${player.player_code} · ${player.jersey_number !== null ? `#${player.jersey_number} · ` : ""}${player.full_name}`;
 }
 
 function eventLabel(event: ScorerEvent) {
@@ -697,7 +698,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         playing_role: "Batter",
         batting_style: "Right-hand bat",
         created_by: userId,
-      }).select("id, full_name, jersey_number, avatar_url, batting_style, bowling_style, playing_role").single();
+      }).select("id, full_name, player_code, jersey_number, avatar_url, batting_style, bowling_style, playing_role").single();
       if (playerError) throw playerError;
 
       const { error: teamPlayerError } = await supabase.from("team_players").insert({ team_id: team.id, player_id: playerRow.id, is_captain: false });
@@ -800,7 +801,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         playing_role: "Batter",
         batting_style: "Right-hand bat",
         created_by: userId,
-      }).select("id, full_name, jersey_number, avatar_url, batting_style, bowling_style, playing_role").single();
+      }).select("id, full_name, player_code, jersey_number, avatar_url, batting_style, bowling_style, playing_role").single();
       if (playerError) throw playerError;
 
       const { error: teamPlayerError } = await supabase.from("team_players").insert({ team_id: team.id, player_id: playerRow.id, is_captain: false });

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import TeamRosterManager, { type TeamRosterPlayer } from "@/components/teams/TeamRosterManager";
 import TeamEditForm from "@/components/teams/TeamEditForm";
 import { createClient } from "@/lib/supabase/server";
@@ -11,13 +11,15 @@ interface TeamDetails {
   logo_url: string | null;
   description: string | null;
   owner_id: string;
+  created_by: string | null;
 }
 
 interface JoinedPlayer {
   team_id: string;
   player_id: string;
   is_captain: boolean;
-  players: Omit<TeamRosterPlayer, "is_captain"> | null;
+  added_by: string | null;
+  players: Omit<TeamRosterPlayer, "is_captain" | "added_by"> | null;
 }
 
 export default async function TeamDetailsPage({
@@ -35,12 +37,11 @@ export default async function TeamDetailsPage({
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
   const [{ data: teamData, error: teamError }, { data: rosterData }] = await Promise.all([
-    supabase.from("teams").select("*").eq("id", params.teamId).eq("owner_id", user.id).maybeSingle(),
+    supabase.from("teams").select("*").eq("id", params.teamId).maybeSingle(),
     supabase
       .from("team_players")
-      .select("team_id, player_id, is_captain, players(id, full_name, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
+      .select("team_id, player_id, is_captain, added_by, players(id, full_name, player_code, created_by, jersey_number, avatar_url, batting_style, bowling_style, playing_role)")
       .eq("team_id", params.teamId),
   ]);
 
@@ -55,12 +56,13 @@ export default async function TeamDetailsPage({
       return {
         ...player,
         is_captain: link.is_captain,
+        added_by: link.added_by,
       };
     })
     .filter((player): player is TeamRosterPlayer => player !== null)
     .sort((a, b) => (a.jersey_number ?? Number.MAX_SAFE_INTEGER) - (b.jersey_number ?? Number.MAX_SAFE_INTEGER));
   const captain = roster.find((player) => player.is_captain);
-  const isOwner = user.id === team.owner_id;
+  const isCreator = user?.id === team.created_by;
 
   return (
     <div className="space-y-8">
@@ -81,7 +83,8 @@ export default async function TeamDetailsPage({
             <h1 className="mt-1 text-3xl font-black tracking-tight text-white sm:text-4xl">{team.name}</h1>
             <p className="mt-1 text-sm font-bold tracking-[0.12em] text-slate-400">{team.short_name || "TEAM"}</p>
             {team.description && <p className="mt-4 max-w-3xl text-sm leading-6 text-slate-300">{team.description}</p>}
-            {isOwner && <TeamEditForm teamId={team.id} name={team.name} shortName={team.short_name ?? ""} description={team.description ?? ""} logoUrl={team.logo_url} />}
+            {isCreator && <TeamEditForm teamId={team.id} name={team.name} shortName={team.short_name ?? ""} description={team.description ?? ""} logoUrl={team.logo_url} />}
+            {!isCreator && <p className="mt-3 text-xs text-slate-500">🔒 Managed by the team creator</p>}
           </div>
           <div className="self-start rounded-xl border border-amber-400/20 bg-amber-400/[0.07] px-3 py-2 sm:self-center">
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Captain</p>
@@ -90,7 +93,7 @@ export default async function TeamDetailsPage({
         </div>
       </section>
 
-      <TeamRosterManager teamId={team.id} ownerId={isOwner ? user.id : null} players={roster} />
+      <TeamRosterManager teamId={team.id} currentUserId={user?.id ?? null} players={roster} />
     </div>
   );
 }

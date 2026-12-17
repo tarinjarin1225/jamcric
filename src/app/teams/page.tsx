@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 interface TeamRecord {
@@ -13,19 +12,19 @@ interface TeamRecord {
   team_players?: { count: number }[] | null;
 }
 
-async function getTeams(userId: string): Promise<{ teams: TeamRecord[]; error: string | null }> {
+async function getTeams(): Promise<{ teams: TeamRecord[]; error: string | null }> {
   try {
     const supabase = await createClient();
     const withPlayerCount = await supabase
       .from("teams")
       .select("*, team_players(count)")
-      .eq("owner_id", userId);
+      .order("name", { ascending: true });
 
     if (!withPlayerCount.error) {
       return { teams: (withPlayerCount.data ?? []) as TeamRecord[], error: null };
     }
 
-    const fallback = await supabase.from("teams").select("*").eq("owner_id", userId);
+    const fallback = await supabase.from("teams").select("*").order("name", { ascending: true });
     if (fallback.error) {
       return { teams: [], error: fallback.error.message };
     }
@@ -46,8 +45,7 @@ function playerCount(team: TeamRecord) {
 export default async function TeamsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { teams, error } = await getTeams(user.id);
+  const { teams, error } = await getTeams();
 
   return (
     <section className="space-y-6">
@@ -57,10 +55,10 @@ export default async function TeamsPage() {
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">Teams</h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">Create and manage the teams that take the field.</p>
         </div>
-        <Link href="/teams/new" className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016] transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:self-auto">
+        {user ? <Link href="/teams/new" className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016] transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:self-auto">
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4"><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           Create Team
-        </Link>
+        </Link> : <Link href="/login" className="inline-flex min-h-11 items-center justify-center self-start rounded-lg border border-white/15 px-4 text-sm font-semibold text-slate-200 sm:self-auto">Sign in to create a team</Link>}
       </div>
 
       {error ? (
@@ -74,7 +72,7 @@ export default async function TeamsPage() {
           </div>
           <h2 className="mt-4 text-lg font-bold text-white">No teams yet</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-400">Create your first team and get your squad ready for the next match.</p>
-          <Link href="/teams/new" className="mt-5 inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-400/30 px-4 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-400/10">Create a team</Link>
+          {user ? <Link href="/teams/new" className="mt-5 inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-400/30 px-4 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-400/10">Create a team</Link> : <Link href="/login" className="mt-5 inline-flex min-h-10 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-semibold text-slate-300">Sign in to create a team</Link>}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

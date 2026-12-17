@@ -22,6 +22,7 @@ interface MatchRow {
 interface LinkedPlayer {
   id: string;
   full_name: string;
+  player_code: string;
   jersey_number: number | null;
   playing_role: string | null;
 }
@@ -87,10 +88,10 @@ export default async function MatchSetupPage({ params }: { params: { matchId: st
 
   const [{ data: rosterData }, { data: matchSquadData }] = await Promise.all([
     supabase.from("team_players")
-      .select("team_id, player_id, players(id, full_name, jersey_number, playing_role)")
+      .select("team_id, player_id, players(id, full_name, player_code, jersey_number, playing_role)")
       .in("team_id", [match.team_a_id, match.team_b_id]),
     supabase.from("match_squads")
-      .select("team_id, player_id, is_playing_xi, players(id, full_name, jersey_number, playing_role)")
+      .select("team_id, player_id, is_playing_xi, players(id, full_name, player_code, jersey_number, playing_role)")
       .eq("match_id", match.id),
   ]);
 

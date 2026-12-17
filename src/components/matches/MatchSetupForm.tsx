@@ -10,6 +10,7 @@ export type SetupStep = 1 | 2 | 3;
 export interface SetupPlayer {
   id: string;
   full_name: string;
+  player_code: string;
   jersey_number: number | null;
   playing_role: string | null;
   is_playing_xi: boolean;
@@ -44,7 +45,7 @@ function getError(error: unknown) {
 }
 
 function playerLabel(player: SetupPlayer) {
-  return `${player.jersey_number !== null ? `#${player.jersey_number} · ` : ""}${player.full_name}`;
+  return `${player.player_code} · ${player.jersey_number !== null ? `#${player.jersey_number} · ` : ""}${player.full_name}`;
 }
 
 export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTeamA, teamB: initialTeamB, maxPlayers, userId, initialTossWinnerId, initialTossDecision }: MatchSetupFormProps) {
@@ -72,7 +73,7 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
   const selectedCountA = teamA.players.filter((player) => player.is_playing_xi).length;
   const selectedCountB = teamB.players.filter((player) => player.is_playing_xi).length;
   const pickerTeam = pickerRole === "bowler" ? bowlingTeam : battingTeam;
-  const pickerPlayers = (pickerTeam?.players ?? []).filter((player) => player.full_name.toLowerCase().includes(pickerSearch.trim().toLowerCase()));
+  const pickerPlayers = (pickerTeam?.players ?? []).filter((player) => `${player.full_name} ${player.player_code}`.toLowerCase().includes(pickerSearch.trim().toLowerCase()));
   const typedName = pickerSearch.trim();
   const existingName = pickerTeam?.players.some((player) => player.full_name.trim().toLowerCase() === typedName.toLowerCase()) ?? false;
   const pickerSelectedId = pickerRole === "striker" ? strikerId : pickerRole === "non_striker" ? nonStrikerId : bowlerId;
@@ -180,7 +181,7 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
         playing_role: "Batter",
         batting_style: "Right-hand bat",
         created_by: userId,
-      }).select("id, full_name, jersey_number, playing_role").single();
+      }).select("id, full_name, player_code, jersey_number, playing_role").single();
       if (playerError) throw playerError;
 
       const { error: teamError } = await supabase.from("team_players").insert({ team_id: team.id, player_id: player.id, is_captain: false });

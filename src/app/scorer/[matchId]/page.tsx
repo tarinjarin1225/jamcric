@@ -8,6 +8,7 @@ import ScorerConsole, {
   type ScorerTeam,
 } from "@/components/matches/ScorerConsole";
 import { createClient } from "@/lib/supabase/server";
+import MatchDeleteMenu from "@/components/matches/MatchDeleteMenu";
 
 interface PlayerRelation {
   id: string;
@@ -107,7 +108,7 @@ export default async function MatchScorerPage({
       <section className="mx-auto max-w-2xl rounded-2xl border border-white/10 bg-[#111a2b] p-6 text-center sm:p-8">
         <h1 className="text-2xl font-bold text-white">Match setup is not complete</h1>
         <p className="mt-2 text-sm text-slate-400">{canControl ? "Choose the toss details before opening the scorer." : "This match has no live innings yet. Only its creator can complete match setup."}</p>
-        {canControl ? <Link href={`/matches/${params.matchId}/setup`} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016]">Go to Match Setup</Link> : <Link href={`/overlay/${params.matchId}`} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-4 text-sm font-bold text-slate-200">Open public overlay</Link>}
+        {canControl ? <div className="mt-5 flex items-center justify-center gap-2"><Link href={`/matches/${params.matchId}/setup`} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#10B981] px-4 text-sm font-bold text-[#052016]">Go to Match Setup</Link><MatchDeleteMenu matchId={params.matchId} /></div> : <Link href={`/overlay/${params.matchId}`} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-4 text-sm font-bold text-slate-200">Open public overlay</Link>}
       </section>
     );
   }

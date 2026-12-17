@@ -17,7 +17,7 @@ export default async function MatchesPage() {
   if (!user) redirect("/login");
   const { data, error } = await supabase
     .from("matches")
-    .select("id, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, match_date, cricket_format, total_overs, status, result_summary")
+    .select("id, created_by, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, match_date, cricket_format, total_overs, status, result_summary")
     .eq("created_by", user.id)
     .order("match_date", { ascending: false });
 
@@ -40,7 +40,7 @@ export default async function MatchesPage() {
       {error ? (
         <div role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/10 p-4 text-sm leading-6 text-rose-200">Could not load matches: {error.message}</div>
       ) : (
-        <MatchList matches={matches} />
+        <MatchList matches={matches} ownerId={user.id} />
       )}
     </section>
   );

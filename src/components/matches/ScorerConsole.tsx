@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { MatchDeleteDialog } from "@/components/matches/MatchDeleteMenu";
 import { overlayThemes, type OverlayThemeId } from "@/lib/overlayThemes";
 
 export interface ScorerPlayer {
@@ -243,6 +244,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const [showWicketPanel, setShowWicketPanel] = useState(false);
   const [showStudio, setShowStudio] = useState(false);
   const [showTopMenu, setShowTopMenu] = useState(false);
+  const [showDeleteMatch, setShowDeleteMatch] = useState(false);
   const [activePickerRole, setActivePickerRole] = useState<"striker" | "non_striker" | "bowler" | null>(null);
   const [activePickerSearch, setActivePickerSearch] = useState("");
   const [activePickerJersey, setActivePickerJersey] = useState("");
@@ -861,9 +863,11 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         </div>
         {canControl ? <div className="relative shrink-0">
           <button type="button" aria-label="More match actions" aria-expanded={showTopMenu} onClick={() => setShowTopMenu((open) => !open)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#111a2b] text-xl text-slate-200">···</button>
-          {showTopMenu && <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-white/10 bg-[#111a2b] p-1.5 shadow-xl"><button type="button" onClick={() => { void copyOverlayUrl(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5">Copy OBS Overlay URL</button><button type="button" onClick={() => { setShowStudio(true); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5">Manage Squad / Studio</button>{innings.innings_number === 1 && <button type="button" onClick={() => { void endFirstInnings(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-amber-200 hover:bg-white/5">End 1st Innings</button>}{innings.innings_number === 2 && !isMatchComplete && <button type="button" onClick={() => { void endMatchManually(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-rose-200 hover:bg-white/5">End Match</button>}</div>}
+          {showTopMenu && <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-white/10 bg-[#111a2b] p-1.5 shadow-xl"><button type="button" onClick={() => { void copyOverlayUrl(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5">Copy OBS Overlay URL</button><button type="button" onClick={() => { setShowStudio(true); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-slate-200 hover:bg-white/5">Manage Squad / Studio</button>{innings.innings_number === 1 && <button type="button" onClick={() => { void endFirstInnings(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-amber-200 hover:bg-white/5">End 1st Innings</button>}{innings.innings_number === 2 && !isMatchComplete && <button type="button" onClick={() => { void endMatchManually(); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-medium text-rose-200 hover:bg-white/5">End Match</button>}<div className="my-1 border-t border-white/10"/><button type="button" onClick={() => { setShowDeleteMatch(true); setShowTopMenu(false); }} className="min-h-10 w-full rounded-lg px-3 text-left text-sm font-bold text-rose-300 hover:bg-rose-400/10">Delete Match</button></div>}
         </div> : <Link href={`/overlay/${match.id}`} target="_blank" className="shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-bold text-slate-300">Open Overlay</Link>}
       </header>
+
+      {canControl && <MatchDeleteDialog matchId={match.id} open={showDeleteMatch} onClose={() => setShowDeleteMatch(false)} onDeleted={() => router.push("/matches")} />}
 
       {!canControl && <aside role="status" className="rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-4 py-3 text-sm font-semibold text-amber-100">View Only — Only the match creator can control scoring. <Link href={`/overlay/${match.id}`} target="_blank" className="ml-1 underline underline-offset-2">Open public overlay</Link></aside>}
 

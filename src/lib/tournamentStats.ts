@@ -1,6 +1,6 @@
 export type TournamentTeam = { id: string; name: string; shortName?: string | null };
 export type TournamentMatch = {
-  id: string; status: string; winnerTeamId: string | null; resultSummary: string | null;
+  id: string; createdBy?: string | null; status: string; winnerTeamId: string | null; resultSummary: string | null;
   teamAId: string; teamBId: string; teamA: string; teamB: string; matchDate: string | null; venue: string | null;
   totalOvers?: number; ballsPerOver?: number | null;
 };

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import MatchDeleteMenu from "@/components/matches/MatchDeleteMenu";
 
 export type MatchStatus = "scheduled" | "live" | "innings_break" | "completed" | "abandoned";
 
@@ -14,6 +15,7 @@ export interface MatchTeam {
 
 export interface MatchListItem {
   id: string;
+  created_by: string;
   team_a: MatchTeam | null;
   team_b: MatchTeam | null;
   venue: string | null;
@@ -64,7 +66,7 @@ function statusStyle(status: MatchStatus) {
   return "border-emerald-400/20 bg-emerald-400/10 text-emerald-300";
 }
 
-export default function MatchList({ matches }: { matches: MatchListItem[] }) {
+export default function MatchList({ matches, ownerId }: { matches: MatchListItem[]; ownerId: string }) {
   const [activeFilter, setActiveFilter] = useState<(typeof filters)[number]["value"]>("all");
   const visibleMatches = matches.filter((match) => {
     if (activeFilter === "all") return true;
@@ -104,6 +106,7 @@ export default function MatchList({ matches }: { matches: MatchListItem[] }) {
                     {match.status.replaceAll("_", " ")}
                   </span>
                   <span className="rounded-md border border-white/10 px-2.5 py-1 text-xs font-medium text-slate-300">{match.cricket_format} · {match.total_overs} Overs</span>
+                  {match.created_by === ownerId && <MatchDeleteMenu matchId={match.id} />}
                 </div>
 
                 <div className="mt-6 flex items-center gap-2 sm:gap-4">

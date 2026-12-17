@@ -25,7 +25,7 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
   const [{ data: allTeamData }, { data: linkData }, { data: matchData }] = await Promise.all([
     supabase.from("teams").select("id, name, short_name, logo_url").eq("owner_id", user.id).order("name"),
     supabase.from("tournament_teams").select("team_id").eq("tournament_id", tournament.id),
-    supabase.from("matches").select("id, status, winner_team_id, result_summary, team_a_id, team_b_id, match_date, venue, total_overs, balls_per_over").eq("tournament_id", tournament.id).order("match_date", { ascending: false }),
+    supabase.from("matches").select("id, created_by, status, winner_team_id, result_summary, team_a_id, team_b_id, match_date, venue, total_overs, balls_per_over").eq("tournament_id", tournament.id).order("match_date", { ascending: false }),
   ]);
   const allTeams = (allTeamData ?? []) as TeamRow[];
   const linkedIds = (linkData ?? []).map((row) => row.team_id);
@@ -40,9 +40,9 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
     team,
     players: rosterRows.filter((row) => row.team_id === team.id).flatMap((row) => { const player = one(row.players); return player ? [{ id: player.id, full_name: player.full_name, player_code: player.player_code, created_by: player.created_by, added_by: row.added_by }] : []; }),
   }));
-  const rawMatches = (matchData ?? []) as Array<{ id: string; status: string; winner_team_id: string | null; result_summary: string | null; team_a_id: string; team_b_id: string; match_date: string | null; venue: string | null; total_overs: number; balls_per_over: number | null }>;
+  const rawMatches = (matchData ?? []) as Array<{ id: string; created_by: string | null; status: string; winner_team_id: string | null; result_summary: string | null; team_a_id: string; team_b_id: string; match_date: string | null; venue: string | null; total_overs: number; balls_per_over: number | null }>;
   const teamNames = new Map(allTeams.map((team) => [team.id, team.short_name || team.name]));
-  const matches: TournamentMatch[] = rawMatches.map((match) => ({ ...match, winnerTeamId: match.winner_team_id, resultSummary: match.result_summary, teamAId: match.team_a_id, teamBId: match.team_b_id, teamA: teamNames.get(match.team_a_id) ?? "Team A", teamB: teamNames.get(match.team_b_id) ?? "Team B", matchDate: match.match_date, totalOvers: match.total_overs, ballsPerOver: match.balls_per_over }));
+  const matches: TournamentMatch[] = rawMatches.map((match) => ({ ...match, createdBy: match.created_by, winnerTeamId: match.winner_team_id, resultSummary: match.result_summary, teamAId: match.team_a_id, teamBId: match.team_b_id, teamA: teamNames.get(match.team_a_id) ?? "Team A", teamB: teamNames.get(match.team_b_id) ?? "Team B", matchDate: match.match_date, totalOvers: match.total_overs, ballsPerOver: match.balls_per_over }));
 
   let innings: TournamentInnings[] = [];
   let balls: TournamentBall[] = [];
@@ -73,6 +73,6 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
 
     <section className="rounded-2xl border border-amber-100/10 bg-[#111a35] p-4 sm:p-5"><div className="mb-4"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">Tournament fixtures</p><h2 className="mt-1 text-xl font-black text-white">Create a match in this tournament</h2></div><MatchCreateForm teams={matchFormTeams} userId={user.id} tournamentId={tournament.id} defaultOvers={tournament.overs_per_innings ?? 10} initialTheme="royal_saffron" /></section>
 
-    <TournamentStats name={tournament.name} createdAt={tournament.created_at} teamsCount={linkedTeams.length} matches={matches} table={stats.pointTable} batting={stats.batting} bowling={stats.bowling} mostSixes={stats.mostSixes} mostFours={stats.mostFours} />
+    <TournamentStats name={tournament.name} createdAt={tournament.created_at} teamsCount={linkedTeams.length} ownerId={user.id} matches={matches} table={stats.pointTable} batting={stats.batting} bowling={stats.bowling} mostSixes={stats.mostSixes} mostFours={stats.mostFours} />
   </section>;
 }

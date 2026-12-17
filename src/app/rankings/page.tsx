@@ -3,6 +3,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { careerStats, type PublicBall, type PublicInnings, type PublicMatch, type PublicPlayer, type PublicTeam } from "@/lib/publicCricketStats";
 
 export const metadata = { title: "Global Rankings | JamCric", description: "Public cricket player and team rankings." };
+export const dynamic = "force-dynamic";
 
 export default async function RankingsPage() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return <Notice message="Configure Supabase to view the global rankings." />;

@@ -32,6 +32,7 @@ function displayName(user: User) {
 
 export default function Navbar() {
   const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -39,9 +40,23 @@ export default function Navbar() {
     if (!supabaseUrl || !supabaseAnonKey) return;
 
     const supabase = createClient();
-    void supabase.auth.getUser().then(({ data }) => setUser(data.user));
+    void supabase.auth.getUser().then(async ({ data }) => {
+      setUser(data.user);
+      if (data.user) {
+        const { data: profile } = await supabase.from("profiles").select("is_admin").eq("id", data.user.id).maybeSingle();
+        setIsAdmin(profile?.is_admin === true);
+      } else setIsAdmin(false);
+    });
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
+      setIsAdmin(false);
+      if (session?.user) {
+        const activeUser = session.user;
+        setTimeout(() => {
+          void supabase.from("profiles").select("is_admin").eq("id", activeUser.id).maybeSingle()
+            .then(({ data: profile }) => setIsAdmin(profile?.is_admin === true));
+        }, 0);
+      }
     });
 
     return () => authListener.subscription.unsubscribe();
@@ -82,6 +97,7 @@ export default function Navbar() {
         <div className="flex shrink-0 items-center gap-2">
           {user ? (
             <>
+              {isAdmin && <Link href="/admin" className="rounded-lg border border-amber-300/20 px-3 py-2 text-sm font-bold text-amber-200 transition hover:border-amber-300/50 hover:bg-amber-300/10">Admin</Link>}
               <Link href="/profile" className="hidden items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-200 transition hover:bg-white/5 sm:flex" title={user.email ?? undefined}>
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-400/15 text-xs font-bold text-emerald-300">{initials}</span>
                 <span className="max-w-32 truncate">{name}</span>

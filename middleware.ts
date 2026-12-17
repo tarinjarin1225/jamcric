@@ -36,7 +36,22 @@ export async function middleware(request: NextRequest) {
     },
   );
 
-  await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+  const pathname = request.nextUrl.pathname;
+  if (user && /^\/(?:matches\/new|matches\/[^/]+\/setup|scorer\/[^/]+|live\/[^/]+)(?:\/|$)/.test(pathname)) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("is_admin, is_active, subscription_expires_at")
+      .eq("id", user.id)
+      .maybeSingle();
+    const expired = Boolean(profile?.subscription_expires_at && new Date(profile.subscription_expires_at).getTime() < Date.now());
+    if (profile && !profile.is_admin && (!profile.is_active || expired)) {
+      const destination = request.nextUrl.clone();
+      destination.pathname = "/account-status";
+      destination.search = "";
+      return NextResponse.redirect(destination);
+    }
+  }
   return response;
 }
 

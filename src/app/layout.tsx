@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Barlow_Condensed, Barlow_Semi_Condensed, Chakra_Petch, Lilita_One, Rajdhani, Teko } from "next/font/google";
 import localFont from "next/font/local";
 import LayoutWrapper from "@/components/layout/LayoutWrapper";
+import NativeAuthCallback from "@/components/auth/NativeAuthCallback";
 import "./globals.css";
 import "./broadcast-overlay.css";
 
@@ -66,6 +67,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable} ${barlowCondensed.variable} ${rajdhani.variable} ${teko.variable} ${chakraPetch.variable} ${lilitaOne.variable} ${barlowSemiCondensed.variable} antialiased`}>
+        <NativeAuthCallback />
         <LayoutWrapper>{children}</LayoutWrapper>
       </body>
     </html>

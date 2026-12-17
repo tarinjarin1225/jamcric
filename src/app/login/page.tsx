@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Capacitor } from "@capacitor/core";
+import { Browser } from "@capacitor/browser";
 import { createClient } from "@/lib/supabase/client";
 
 type AuthMode = "sign-in" | "sign-up";
@@ -76,11 +78,18 @@ export default function LoginPage() {
     }
     setIsSubmitting(true);
     try {
-      const { error } = await createClient().auth.signInWithOAuth({
+      const isNative = Capacitor.isNativePlatform();
+      const { data, error } = await createClient().auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: isNative
+          ? { redirectTo: "com.jamcric.app://auth/callback", skipBrowserRedirect: true }
+          : { redirectTo: `${window.location.origin}/auth/callback` },
       });
       if (error) throw error;
+      if (isNative && data.url) {
+        await Browser.open({ url: data.url });
+        return;
+      }
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Could not start Google sign in.");
       setIsSubmitting(false);

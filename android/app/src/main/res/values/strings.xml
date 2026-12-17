@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JamCric</string>
+    <string name="title_activity_main">JamCric</string>
+    <string name="package_name">com.jamcric.app</string>
+    <string name="custom_url_scheme">com.jamcric.app</string>
+</resources>

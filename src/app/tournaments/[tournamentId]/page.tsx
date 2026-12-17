@@ -5,6 +5,7 @@ import MatchCreateForm, { type AvailableTeam } from "@/components/matches/MatchC
 import TournamentBroadcastController from "@/components/tournaments/TournamentBroadcastController";
 import TournamentManager, { type TournamentRoster } from "@/components/tournaments/TournamentManager";
 import TournamentStats from "@/components/tournaments/TournamentStats";
+import TournamentDeleteMenu from "@/components/tournaments/TournamentDeleteMenu";
 import { calculateTournamentStats, type TournamentBall, type TournamentInnings, type TournamentMatch, type TournamentPlayer, type TournamentTeam } from "@/lib/tournamentStats";
 import { createClient } from "@/lib/supabase/server";
 
@@ -66,6 +67,7 @@ export default async function TournamentDetailPage({ params }: { params: { tourn
       {tournament.logo_url ? <Image src={tournament.logo_url} alt="" width={64} height={64} unoptimized className="h-16 w-16 rounded-2xl border border-amber-200/20 object-cover" /> : <span className="grid h-16 w-16 place-items-center rounded-2xl border border-amber-300/20 bg-amber-300/10 text-3xl text-amber-200">♛</span>}
       <div className="min-w-0 flex-1"><p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">Tournament · {tournament.overs_per_innings} overs</p><h1 className="mt-1 text-3xl font-black tracking-tight text-white sm:text-4xl">{tournament.name}</h1><p className="mt-1 text-sm text-slate-400">{linkedTeams.length} teams · {matches.length} matches</p></div>
       {activeMatch && <Link href={`/scorer/${activeMatch.id}`} className="rounded-lg bg-rose-400/10 px-4 py-2 text-xs font-black uppercase tracking-wider text-rose-200">● Live match</Link>}
+      <TournamentDeleteMenu tournamentId={tournament.id} redirectToHub />
     </header>
 
     <TournamentBroadcastController tournamentId={tournament.id} activeMode={tournament.overlay_mode ?? "live_score"} />

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 
 interface MatchRow {
   id: string;
+  tournament_id?: string | null;
   created_by: string | null;
   team_a_id: string;
   team_b_id: string;
@@ -61,7 +62,7 @@ export default async function MatchSetupPage({ params }: { params: { matchId: st
   const supabase = await createClient();
   const [{ data: matchData, error: matchError }, { data: { user } }] = await Promise.all([
     supabase.from("matches")
-      .select("id, created_by, team_a_id, team_b_id, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, cricket_format, total_overs, toss_winner_id, toss_decision, rules_config")
+      .select("id, created_by, tournament_id, team_a_id, team_b_id, team_a:teams!team_a_id(id, name, short_name, logo_url), team_b:teams!team_b_id(id, name, short_name, logo_url), venue, cricket_format, total_overs, toss_winner_id, toss_decision, rules_config")
       .eq("id", params.matchId)
       .maybeSingle(),
     supabase.auth.getUser(),
@@ -108,6 +109,7 @@ export default async function MatchSetupPage({ params }: { params: { matchId: st
       </header>
       <MatchSetupForm
         matchId={match.id}
+        tournamentId={match.tournament_id}
         teamA={teamA}
         teamB={teamB}
         maxPlayers={configuredMax && configuredMax >= 2 && configuredMax <= 15 ? configuredMax : 11}

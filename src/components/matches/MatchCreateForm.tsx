@@ -17,6 +17,8 @@ interface MatchCreateFormProps {
   teams: AvailableTeam[];
   userId: string;
   initialTheme?: OverlayThemeId;
+  tournamentId?: string;
+  defaultOvers?: number;
 }
 
 const inputClassName = "min-h-11 w-full rounded-lg border border-white/10 bg-[#0B1120] px-3 text-white outline-none transition focus:border-emerald-400/60 focus:ring-2 focus:ring-emerald-400/10";
@@ -26,13 +28,13 @@ function localDateTimeNow() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-export default function MatchCreateForm({ teams, userId, initialTheme = "broadcast_blue" }: MatchCreateFormProps) {
+export default function MatchCreateForm({ teams, userId, initialTheme = "broadcast_blue", tournamentId, defaultOvers = 14 }: MatchCreateFormProps) {
   const router = useRouter();
   const [teamAId, setTeamAId] = useState("");
   const [teamBId, setTeamBId] = useState("");
   const [title, setTitle] = useState("");
   const [format, setFormat] = useState<CricketFormat>("Tape Ball");
-  const [totalOvers, setTotalOvers] = useState("14");
+  const [totalOvers, setTotalOvers] = useState(String(defaultOvers));
   const [maxPlayers, setMaxPlayers] = useState("11");
   const [matchDate, setMatchDate] = useState("");
   const [venue, setVenue] = useState("");
@@ -80,6 +82,7 @@ export default function MatchCreateForm({ teams, userId, initialTheme = "broadca
         status: "scheduled",
         scorer_id: userId,
         created_by: userId,
+        tournament_id: tournamentId ?? null,
       }).select("id").single();
       if (matchError) throw matchError;
 

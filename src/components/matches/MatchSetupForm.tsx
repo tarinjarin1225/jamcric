@@ -26,6 +26,7 @@ export interface SetupTeam {
 
 interface MatchSetupFormProps {
   matchId: string;
+  tournamentId?: string | null;
   teamA: SetupTeam;
   teamB: SetupTeam;
   maxPlayers: number;
@@ -46,7 +47,7 @@ function playerLabel(player: SetupPlayer) {
   return `${player.jersey_number !== null ? `#${player.jersey_number} · ` : ""}${player.full_name}`;
 }
 
-export default function MatchSetupForm({ matchId, teamA: initialTeamA, teamB: initialTeamB, maxPlayers, userId, initialTossWinnerId, initialTossDecision }: MatchSetupFormProps) {
+export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTeamA, teamB: initialTeamB, maxPlayers, userId, initialTossWinnerId, initialTossDecision }: MatchSetupFormProps) {
   const router = useRouter();
   const [teamA, setTeamA] = useState(initialTeamA);
   const [teamB, setTeamB] = useState(initialTeamB);
@@ -217,6 +218,10 @@ export default function MatchSetupForm({ matchId, teamA: initialTeamA, teamB: in
       const supabase = createClient();
       const { error: matchError } = await supabase.from("matches").update({ toss_winner_id: tossWinnerId, toss_decision: tossDecision, status: "live" }).eq("id", matchId);
       if (matchError) throw matchError;
+      if (tournamentId) {
+        const { error: tournamentError } = await supabase.from("tournaments").update({ active_match_id: matchId }).eq("id", tournamentId);
+        if (tournamentError) throw tournamentError;
+      }
 
       const { error: inningsError } = await supabase.from("innings").upsert({
         match_id: matchId,

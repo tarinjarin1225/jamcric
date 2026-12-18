@@ -114,7 +114,6 @@ export default async function MatchSetupPage({ params }: { params: { matchId: st
         teamA={teamA}
         teamB={teamB}
         maxPlayers={configuredMax && configuredMax >= 2 && configuredMax <= 15 ? configuredMax : 11}
-        userId={user.id}
         initialTossWinnerId={match.toss_winner_id}
         initialTossDecision={match.toss_decision}
       />

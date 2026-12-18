@@ -246,8 +246,6 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const [showTopMenu, setShowTopMenu] = useState(false);
   const [showDeleteMatch, setShowDeleteMatch] = useState(false);
   const [activePickerRole, setActivePickerRole] = useState<"striker" | "non_striker" | "bowler" | null>(null);
-  const [activePickerSearch, setActivePickerSearch] = useState("");
-  const [activePickerJersey, setActivePickerJersey] = useState("");
   const [dismissalType, setDismissalType] = useState<DismissalType>("bowled");
   const [dismissedPlayerId, setDismissedPlayerId] = useState("");
   const [fielderId, setFielderId] = useState("");
@@ -316,9 +314,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const bowlerStats = innings.current_bowler_id ? bowlerFigures(events, innings.current_bowler_id, ballsPerOver) : { figures: `0.0-0-0-0` };
   const projected = totals.legal_balls > 0 ? Math.round(totals.total_runs * match.total_overs * ballsPerOver / totals.legal_balls) : 0;
   const activePickerTeam = activePickerRole === "bowler" ? bowlingTeam : battingTeam;
-  const activePickerPlayerList = (activePickerTeam?.players ?? []).filter((player) => `${player.full_name} ${player.player_code} ${player.jersey_number ?? ""}`.toLowerCase().includes(activePickerSearch.trim().toLowerCase()));
-  const pickerQuery = activePickerSearch.trim().toLowerCase();
-  const canAddFromActivePicker = Boolean(pickerQuery) && !(activePickerTeam?.players.some((player) => player.full_name.trim().toLowerCase() === pickerQuery || player.player_code.toLowerCase() === pickerQuery || String(player.jersey_number ?? "") === pickerQuery) ?? false);
+  const activePickerPlayerList = [...(activePickerTeam?.players ?? [])].sort((a, b) => Number(b.is_playing_xi) - Number(a.is_playing_xi));
   const activePickerDisabledId = activePickerRole === "striker" ? innings.non_striker_id : activePickerRole === "non_striker" ? innings.striker_id : null;
 
   async function persistLineup(field: "striker_id" | "non_striker_id" | "current_bowler_id", value: string): Promise<boolean> {
@@ -427,7 +423,6 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       }
       if (overEnded && !matchFinished) {
         setActivePickerRole("bowler");
-        setActivePickerSearch("");
       }
 
       router.refresh();
@@ -676,8 +671,6 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   function openActivePicker(role: "striker" | "non_striker" | "bowler") {
     if (!canControl) return;
     setActivePickerRole(role);
-    setActivePickerSearch("");
-    setActivePickerJersey("");
     setError("");
   }
 
@@ -691,57 +684,6 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     if (!player.is_playing_xi && !(await toggleMatchPlayer(team.id, player.id))) return;
     const field = role === "striker" ? "striker_id" : role === "non_striker" ? "non_striker_id" : "current_bowler_id";
     if (await persistLineup(field, player.id)) setActivePickerRole(null);
-  }
-
-  async function addActivePickerPlayer() {
-    if (!canControl) return;
-    if (!activePickerTeam || !activePickerSearch.trim() || !activePickerRole) return;
-    const team = activePickerTeam;
-    setBusy(true);
-    setError("");
-    try {
-      const supabase = createClient();
-      const { data: playerRow, error: playerError } = await supabase.from("players").insert({
-        full_name: activePickerSearch.trim(),
-        jersey_number: activePickerJersey.trim() ? Number(activePickerJersey) : null,
-        playing_role: "Batter",
-        batting_style: "Right-hand bat",
-        created_by: userId,
-      }).select("id, full_name, player_code, jersey_number, avatar_url, batting_style, bowling_style, playing_role").single();
-      if (playerError) throw playerError;
-
-      const { error: teamPlayerError } = await supabase.from("team_players").insert({ team_id: team.id, player_id: playerRow.id, is_captain: false });
-      if (teamPlayerError) {
-        await supabase.from("players").delete().eq("id", playerRow.id);
-        throw teamPlayerError;
-      }
-      const hadMatchRows = team.players.some((player) => player.has_match_row);
-      const matchRows = hadMatchRows
-        ? [{ match_id: match.id, team_id: team.id, player_id: playerRow.id, is_playing_xi: true }]
-        : [
-          ...team.players.map((player) => ({ match_id: match.id, team_id: team.id, player_id: player.id, is_playing_xi: player.is_playing_xi })),
-          { match_id: match.id, team_id: team.id, player_id: playerRow.id, is_playing_xi: true },
-        ];
-      const { error: matchSquadError } = await supabase.from("match_squads").insert(matchRows);
-      if (matchSquadError) {
-        await supabase.from("team_players").delete().eq("team_id", team.id).eq("player_id", playerRow.id);
-        await supabase.from("players").delete().eq("id", playerRow.id);
-        throw matchSquadError;
-      }
-
-      const player: ScorerPlayer = { ...playerRow, is_playing_xi: true, has_match_row: true };
-      updateLocalTeam(team.id, (players) => [...players.map((item) => hadMatchRows ? item : { ...item, has_match_row: true }), player]);
-      const field = activePickerRole === "striker" ? "striker_id" : activePickerRole === "non_striker" ? "non_striker_id" : "current_bowler_id";
-      const selected = await persistLineup(field, player.id);
-      if (selected) {
-        setActivePickerRole(null);
-        setActivePickerSearch("");
-      }
-    } catch (pickerError) {
-      setError(getError(pickerError));
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function toggleMatchPlayer(teamId: string, playerId: string): Promise<boolean> {
@@ -932,7 +874,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
 
       {canControl && showWicketPanel && <WicketPanel battingPlayers={battingPlayers} bowlingPlayers={bowlingPlayers} strikerId={innings.striker_id ?? ""} nonStrikerId={innings.non_striker_id ?? ""} dismissedPlayerId={dismissedPlayerId} onDismissedChange={setDismissedPlayerId} dismissalType={dismissalType} onDismissalTypeChange={setDismissalType} fielderId={fielderId} onFielderChange={setFielderId} incomingPlayerId={incomingPlayerId} onIncomingChange={setIncomingPlayerId} onCancel={() => setShowWicketPanel(false)} onConfirm={() => void saveDelivery({ isWicket: true, dismissalType, dismissedPlayerId, fielderId: fielderId || null, nextBatterId: incomingPlayerId || null })} isFreeHit={isFreeHit} busy={busy} />}
 
-      {canControl && activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} search={activePickerSearch} onSearch={setActivePickerSearch} jersey={activePickerJersey} onJerseyChange={setActivePickerJersey} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} canAdd={canAddFromActivePicker} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} onAdd={() => void addActivePickerPlayer()} />}
+      {canControl && activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} />}
 
       {canControl && showStudio && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowStudio(false); }}><section className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-white/10 bg-[#0B1120] p-4 shadow-2xl sm:rounded-2xl sm:p-5"><header className="mb-4 flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-emerald-300">Quick controls</p><h2 className="mt-1 text-lg font-bold text-white">Studio &amp; Squad</h2></div><button type="button" onClick={() => setShowStudio(false)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></header>
         <div className="mb-4 grid gap-2 sm:grid-cols-3"><button type="button" onClick={() => void copyOverlayUrl()} className="min-h-11 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] px-3 text-sm font-bold text-emerald-200">{copied ? "Copied OBS / PRISM URL" : "Copy PRISM / OBS Overlay Link"}</button><button type="button" onClick={() => void openScoreboard()} className="min-h-11 rounded-lg border border-amber-300/30 bg-amber-300/[0.08] px-3 text-sm font-bold text-amber-100">Scoreboard</button><Link href={`/overlay/${match.id}`} target="_blank" className="flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-3 text-sm font-semibold text-slate-200">Preview Overlay</Link></div>
@@ -957,8 +899,8 @@ function RunKey({ runs, text, label, tone = "default", disabled, onClick }: { ru
   return <button type="button" disabled={disabled} onClick={onClick} aria-label={`${runs} runs, ${label.toLowerCase()}`} className={`min-h-[4.1rem] rounded-xl border transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${toneClass}`}><span className="block text-2xl font-black leading-none">{text}</span><span className="mt-1 block text-[8px] font-black tracking-[0.12em] opacity-70">{label}</span></button>;
 }
 
-function ScorerPlayerPicker({ team, players, search, onSearch, jersey, onJerseyChange, selectedId, disabledId, canAdd, busy, onClose, onChoose, onAdd }: { team: ScorerTeam; players: ScorerPlayer[]; search: string; onSearch: (value: string) => void; jersey: string; onJerseyChange: (value: string) => void; selectedId: string; disabledId: string; canAdd: boolean; busy: boolean; onClose: () => void; onChoose: (player: ScorerPlayer) => void; onAdd: () => void }) {
-  return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-label={`Choose a player for ${team.name}`} className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#111a2b] shadow-2xl"><header className="sticky top-0 border-b border-white/[0.07] bg-[#111a2b] p-4"><div className="mb-2 flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-wide text-emerald-300">{team.name}</p><h2 className="mt-1 font-bold text-white">Select {team.name} player</h2></div><button type="button" onClick={onClose} aria-label="Close" className="h-9 w-9 rounded-lg border border-white/10 text-slate-300">×</button></div><input autoFocus value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search name, player code, or jersey..." className="min-h-11 w-full rounded-lg border border-white/10 bg-[#0B1120] px-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-400/50"/></header><div className="max-h-[58dvh] overflow-y-auto p-2"><p className="px-2 py-2 text-[9px] font-black uppercase tracking-[0.14em] text-slate-500">From squad · joins the XI</p>{players.map((player) => <button key={player.id} type="button" disabled={busy || player.id === disabledId} onClick={() => onChoose(player)} className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition hover:bg-white/[0.05] disabled:opacity-40 ${selectedId === player.id ? "bg-emerald-400/[0.08]" : ""}`}><span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-200">{playerLabel(player)}</span><span className="text-[10px] text-slate-500">{player.is_playing_xi ? "In Playing XI" : "From squad · joins XI"}</span></span>{selectedId === player.id && <span className="text-emerald-300">✓</span>}</button>)}{canAdd && <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.05] p-2"><input aria-label="New player jersey number" type="number" min={0} max={999} value={jersey} onChange={(event) => onJerseyChange(event.target.value)} placeholder="Jersey #" className="min-h-10 w-24 rounded-md border border-white/10 bg-[#0B1120] px-2 text-xs text-white"/><button type="button" disabled={busy} onClick={onAdd} className="min-h-10 rounded-md bg-[#10B981] px-3 text-xs font-black text-[#052016] disabled:opacity-50">+ Add ‘{search.trim()}’ &amp; Select</button></div>}{players.length === 0 && !canAdd && <p className="px-2 py-5 text-sm text-slate-500">No players match this search.</p>}</div></section></div>;
+function ScorerPlayerPicker({ team, players, selectedId, disabledId, busy, onClose, onChoose }: { team: ScorerTeam; players: ScorerPlayer[]; selectedId: string; disabledId: string; busy: boolean; onClose: () => void; onChoose: (player: ScorerPlayer) => void }) {
+  return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-label={`Choose a player for ${team.name}`} className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111a2b] shadow-2xl"><header className="shrink-0 border-b border-white/[0.07] bg-[#111a2b] p-4"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-wide text-emerald-300">{team.name}</p><h2 className="mt-1 font-bold text-white">Select {team.name} player</h2></div><button type="button" onClick={onClose} aria-label="Close" className="h-9 w-9 rounded-lg border border-white/10 text-slate-300">×</button></div></header><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"><p className="px-2 py-2 text-[9px] font-black uppercase tracking-[0.14em] text-slate-500">Team squad</p>{players.length === 0 && <p className="px-2 py-5 text-sm text-slate-500">No squad players available.</p>}{players.map((player) => <button key={player.id} type="button" disabled={busy || player.id === disabledId} onClick={() => onChoose(player)} className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition hover:bg-white/[0.05] disabled:opacity-40 ${selectedId === player.id ? "bg-emerald-400/[0.08]" : ""}`}><span className="min-w-0"><span className="block truncate text-base font-semibold text-slate-100">{playerLabel(player)}</span><span className="text-xs text-slate-500">{player.is_playing_xi ? "In Playing XI" : "From squad · joins XI"}</span></span>{selectedId === player.id && <span className="text-emerald-300">✓</span>}</button>)}</div></section></div>;
 }
 
 function WicketPanel({

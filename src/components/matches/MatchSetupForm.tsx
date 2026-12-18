@@ -31,7 +31,6 @@ interface MatchSetupFormProps {
   teamA: SetupTeam;
   teamB: SetupTeam;
   maxPlayers: number;
-  userId: string;
   initialTossWinnerId: string | null;
   initialTossDecision: TossDecision | null;
 }
@@ -48,7 +47,7 @@ function playerLabel(player: SetupPlayer) {
   return player.full_name;
 }
 
-export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTeamA, teamB: initialTeamB, maxPlayers, userId, initialTossWinnerId, initialTossDecision }: MatchSetupFormProps) {
+export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTeamA, teamB: initialTeamB, maxPlayers, initialTossWinnerId, initialTossDecision }: MatchSetupFormProps) {
   const router = useRouter();
   const [teamA, setTeamA] = useState(initialTeamA);
   const [teamB, setTeamB] = useState(initialTeamB);
@@ -59,7 +58,6 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
   const [nonStrikerId, setNonStrikerId] = useState("");
   const [bowlerId, setBowlerId] = useState("");
   const [pickerRole, setPickerRole] = useState<PickerRole | null>(null);
-  const [pickerSearch, setPickerSearch] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -73,9 +71,7 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
   const selectedCountA = teamA.players.filter((player) => player.is_playing_xi).length;
   const selectedCountB = teamB.players.filter((player) => player.is_playing_xi).length;
   const pickerTeam = pickerRole === "bowler" ? bowlingTeam : battingTeam;
-  const pickerPlayers = (pickerTeam?.players ?? []).filter((player) => `${player.full_name} ${player.player_code} ${player.jersey_number ?? ""}`.toLowerCase().includes(pickerSearch.trim().toLowerCase()));
-  const typedName = pickerSearch.trim();
-  const existingName = pickerTeam?.players.some((player) => player.full_name.trim().toLowerCase() === typedName.toLowerCase() || player.player_code.toLowerCase() === typedName.toLowerCase() || String(player.jersey_number ?? "") === typedName) ?? false;
+  const pickerPlayers = [...(pickerTeam?.players ?? [])].sort((a, b) => Number(b.is_playing_xi) - Number(a.is_playing_xi));
   const pickerSelectedId = pickerRole === "striker" ? strikerId : pickerRole === "non_striker" ? nonStrikerId : bowlerId;
   const otherBatterId = pickerRole === "striker" ? nonStrikerId : pickerRole === "non_striker" ? strikerId : "";
 
@@ -136,7 +132,6 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
 
   function openPicker(role: PickerRole) {
     setPickerRole(role);
-    setPickerSearch("");
     setError("");
   }
 
@@ -145,7 +140,6 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
     if (role === "non_striker") setNonStrikerId(playerId);
     if (role === "bowler") setBowlerId(playerId);
     setPickerRole(null);
-    setPickerSearch("");
   }
 
   async function selectPlayer(role: PickerRole, player: SetupPlayer) {
@@ -160,51 +154,6 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
       if (!addedToXi) return;
     }
     assignPlayer(role, player.id);
-  }
-
-  async function addTypedPlayer() {
-    const team = pickerTeam;
-    if (!team || !typedName) return;
-    const count = team.players.filter((player) => player.is_playing_xi).length;
-    if (count >= maxPlayers) {
-      setError(`This match allows up to ${maxPlayers} players per side.`);
-      return;
-    }
-
-    setBusy(true);
-    setError("");
-    try {
-      const supabase = createClient();
-      const { data: player, error: playerError } = await supabase.from("players").insert({
-        full_name: typedName,
-        jersey_number: null,
-        playing_role: "Batter",
-        batting_style: "Right-hand bat",
-        created_by: userId,
-      }).select("id, full_name, player_code, jersey_number, playing_role").single();
-      if (playerError) throw playerError;
-
-      const { error: teamError } = await supabase.from("team_players").insert({ team_id: team.id, player_id: player.id, is_captain: false });
-      if (teamError) {
-        await supabase.from("players").delete().eq("id", player.id);
-        throw teamError;
-      }
-      const { error: matchError } = await supabase.from("match_squads").insert({ match_id: matchId, team_id: team.id, player_id: player.id, is_playing_xi: true });
-      if (matchError) {
-        await supabase.from("team_players").delete().eq("team_id", team.id).eq("player_id", player.id);
-        await supabase.from("players").delete().eq("id", player.id);
-        throw matchError;
-      }
-
-      const newPlayer: SetupPlayer = { ...player, is_playing_xi: true, has_match_row: true };
-      const setter = team.id === teamA.id ? setTeamA : setTeamB;
-      setter((current) => ({ ...current, players: [...current.players, newPlayer] }));
-      assignPlayer(pickerRole!, newPlayer.id);
-    } catch (addError) {
-      setError(getError(addError));
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function startInnings(event: FormEvent<HTMLFormElement>) {
@@ -307,17 +256,13 @@ export default function MatchSetupForm({ matchId, tournamentId, teamA: initialTe
         <PlayerPicker
           team={pickerTeam}
           players={pickerPlayers}
-          search={pickerSearch}
-          onSearch={setPickerSearch}
           selectedId={pickerSelectedId}
           disabledId={otherBatterId}
-          canAdd={Boolean(typedName) && !existingName}
           maxPlayers={maxPlayers}
           busy={busy}
           error={error}
           onClose={() => { setPickerRole(null); setError(""); }}
           onChoose={(player) => void selectPlayer(pickerRole, player)}
-          onAdd={() => void addTypedPlayer()}
         />
       )}
     </div>
@@ -333,6 +278,6 @@ function OpenersCard({ title, rows, team, onOpen }: { title: string; rows: { rol
   return <section className="rounded-xl border border-white/10 bg-[#0B1120]/60 p-4"><h3 className="mb-3 text-sm font-bold text-white">{title}</h3><div className="space-y-2">{rows.map((row) => { const player = team.players.find((item) => item.id === row.playerId); return <button key={row.role} type="button" onClick={() => onOpen(row.role)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border border-white/10 bg-[#111a2b] px-3 text-left transition hover:border-emerald-400/30"><span><span className="block text-[10px] font-bold uppercase tracking-wide text-slate-500">{row.label}</span><span className={`mt-1 block text-sm font-semibold ${player ? "text-white" : "text-slate-500"}`}>{player ? playerLabel(player) : "Tap to select…"}</span></span><span className="text-lg text-emerald-300">{player ? "✓" : "+"}</span></button>; })}</div></section>;
 }
 
-function PlayerPicker({ team, players, search, onSearch, selectedId, disabledId, canAdd, maxPlayers, busy, error, onClose, onChoose, onAdd }: { team: SetupTeam; players: SetupPlayer[]; search: string; onSearch: (value: string) => void; selectedId: string; disabledId: string; canAdd: boolean; maxPlayers: number; busy: boolean; error: string; onClose: () => void; onChoose: (player: SetupPlayer) => void; onAdd: () => void }) {
-  return <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-label={`Choose a player for ${team.name}`} className="max-h-[88vh] w-full max-w-lg overflow-hidden rounded-t-2xl border border-white/10 bg-[#111a2b] shadow-2xl sm:rounded-2xl"><header className="border-b border-white/[0.07] p-4 sm:p-5"><div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden"/><div className="flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-wide text-emerald-300">{team.name}</p><h2 className="mt-1 font-bold text-white">Select Player</h2></div><button type="button" onClick={onClose} aria-label="Close player picker" className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></div><input autoFocus value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search name, player code, or jersey..." className="mt-4 min-h-11 w-full rounded-lg border border-white/10 bg-[#0B1120] px-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-400/50"/></header><div className="max-h-[48vh] overflow-y-auto p-2"><p className="px-2 py-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">From squad · joins the XI</p>{players.length === 0 ? <p className="px-2 py-5 text-sm text-slate-500">No matching squad players.</p> : players.map((player) => { const atLimit = !player.is_playing_xi && team.players.filter((item) => item.is_playing_xi).length >= maxPlayers; const unavailable = player.id === disabledId || atLimit; return <button key={player.id} type="button" disabled={busy || unavailable} onClick={() => onChoose(player)} className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition hover:bg-white/[0.05] disabled:opacity-40 ${player.id === selectedId ? "bg-emerald-400/[0.08]" : ""}`}><span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-200">{playerLabel(player)}</span><span className="text-xs text-slate-500">{player.playing_role || "Player"}{player.is_playing_xi ? " · In XI" : " · Joins XI"}</span></span>{player.id === selectedId && <span className="text-emerald-300">✓</span>}</button>; })}{canAdd && <button type="button" disabled={busy || team.players.filter((player) => player.is_playing_xi).length >= maxPlayers} onClick={onAdd} className="mt-2 flex min-h-12 w-full items-center rounded-lg border border-emerald-400/20 bg-emerald-400/[0.06] px-3 text-left text-sm font-bold text-emerald-200 disabled:opacity-40">+ Add ‘{search.trim()}’ &amp; Select</button>}{error && <p role="alert" className="m-2 rounded-lg bg-rose-400/10 p-3 text-sm text-rose-200">{error}</p>}</div></section></div>;
+function PlayerPicker({ team, players, selectedId, disabledId, maxPlayers, busy, error, onClose, onChoose }: { team: SetupTeam; players: SetupPlayer[]; selectedId: string; disabledId: string; maxPlayers: number; busy: boolean; error: string; onClose: () => void; onChoose: (player: SetupPlayer) => void }) {
+  return <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-label={`Choose a player for ${team.name}`} className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-white/10 bg-[#111a2b] shadow-2xl sm:rounded-2xl"><header className="shrink-0 border-b border-white/[0.07] p-4 sm:p-5"><div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden"/><div className="flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-wide text-emerald-300">{team.name}</p><h2 className="mt-1 font-bold text-white">Select Player</h2></div><button type="button" onClick={onClose} aria-label="Close player picker" className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></div></header><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"><p className="px-2 py-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Team squad</p>{players.length === 0 ? <p className="px-2 py-5 text-sm text-slate-500">No squad players available.</p> : players.map((player) => { const atLimit = !player.is_playing_xi && team.players.filter((item) => item.is_playing_xi).length >= maxPlayers; const unavailable = player.id === disabledId || atLimit; return <button key={player.id} type="button" disabled={busy || unavailable} onClick={() => onChoose(player)} className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition hover:bg-white/[0.05] disabled:opacity-40 ${player.id === selectedId ? "bg-emerald-400/[0.08]" : ""}`}><span className="min-w-0"><span className="block truncate text-base font-semibold text-slate-100">{playerLabel(player)}</span><span className="text-xs text-slate-500">{player.playing_role || "Player"}{player.is_playing_xi ? " · In XI" : " · Joins XI"}</span></span>{player.id === selectedId && <span className="text-emerald-300">✓</span>}</button>; })}{error && <p role="alert" className="m-2 rounded-lg bg-rose-400/10 p-3 text-sm text-rose-200">{error}</p>}</div></section></div>;
 }

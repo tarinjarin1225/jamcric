@@ -558,7 +558,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const themeId: OverlayThemeId = config.theme === "modern_carbon" || config.theme === "royal_saffron" || config.theme === "emerald_diagonal" ? config.theme : "broadcast_blue";
 
   if (themeId === "royal_saffron" || themeId === "emerald_diagonal") {
-    return <div className={themeId === "emerald_diagonal" ? "theme-4" : undefined}><RoyalSaffronOverlay match={match} innings={innings} summaryInnings={data.summaryInnings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} showCareerRuns={config.show_career_runs === true} showCareerWickets={config.show_career_wickets === true} careerRuns={data.careerRuns} careerWickets={data.careerWickets} graphic={graphic} lowerThird={lowerThird} speedKph={config.speed_kph ?? null} speedVisible={speedVisible} statGraphic={statGraphic} introPhase={introPhase} /></div>;
+    return <RoyalSaffronOverlay theme4={themeId === "emerald_diagonal"} className={themeId === "emerald_diagonal" ? "theme-4" : undefined} match={match} innings={innings} summaryInnings={data.summaryInnings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} showCareerRuns={config.show_career_runs === true} showCareerWickets={config.show_career_wickets === true} careerRuns={data.careerRuns} careerWickets={data.careerWickets} graphic={graphic} lowerThird={lowerThird} speedKph={config.speed_kph ?? null} speedVisible={speedVisible} statGraphic={statGraphic} introPhase={introPhase} /></div>;
   }
 
   return (
@@ -571,7 +571,7 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   );
 }
 
-function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, battingTeam, bowlingTeam, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, overEvents, allEvents, target, runsNeeded, ballsRemaining, crr, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, matchTitle, activeGraphic, showScoreBug, showCareerRuns, showCareerWickets, careerRuns, careerWickets, graphic, lowerThird, speedKph, speedVisible, statGraphic, introPhase }: {
+function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, battingTeam, bowlingTeam, striker, nonStriker, bowler, runs, wickets, legalBalls, ballsPerOver, overEvents, allEvents, target, runsNeeded, ballsRemaining, crr, tossSummary, bowlerRuns, bowlerWickets, bowlerOvers, matchTitle, activeGraphic, showScoreBug, showCareerRuns, showCareerWickets, careerRuns, careerWickets, graphic, lowerThird, speedKph, speedVisible, statGraphic, introPhase, theme4 = false }: {
   match: OverlayMatch;
   innings: OverlayInnings | null;
   summaryInnings: OverlayState["summaryInnings"];
@@ -622,7 +622,7 @@ function RoyalSaffronOverlay({ match, innings, summaryInnings, teamA, teamB, bat
   const graphicWord = graphic?.event === "FOUR" ? "4" : graphic?.event === "SIX" ? "6" : "WICKET";
   const graphicPhrase = graphic?.event === "FOUR" ? "FOUR" : graphic?.event === "SIX" ? "SIX" : "WICKET";
 
-  return <main className="bc-root" aria-label="JamCric Royal Blue and Saffron broadcast overlay"><div className="bc-stage" data-bc-match={match.id}>
+  return <main className={`bc-root${theme4 ? " theme-4" : ""}`} aria-label="JamCric Royal Blue and Saffron broadcast overlay"><div className="bc-stage" data-bc-match={match.id}>
     {introPhase !== "done" && <div className={`bc-intro-ticker ${introPhase}`}><div><b className="team-a">{shortName(teamA)}</b><span> VS </span><b className="team-b">{shortName(teamB)}</b><small>{match.venue || "VENUE TO BE CONFIRMED"}</small></div><strong>{introPhase === "teams" ? `${match.cricket_format.toUpperCase()} MATCH` : tossSummary.toUpperCase()}</strong></div>}
     {activeGraphic === "vs_card" && <BcMatchupCard match={match} teamA={teamA} teamB={teamB} matchTitle={matchTitle} />}
     {selectedSquad && <BcSquadCard team={selectedSquad} matchTitle={matchTitle} tossSummary={tossSummary} />}

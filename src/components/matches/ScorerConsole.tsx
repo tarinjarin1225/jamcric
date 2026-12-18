@@ -82,6 +82,7 @@ const overlayThemeLabels: Record<OverlayThemeId, string> = {
   broadcast_blue: "Theme 1: Classic Royal",
   modern_carbon: "Theme 2: Modern Carbon",
   royal_saffron: "Theme 3 · Royal Blue / Saffron",
+  emerald_diagonal: "Theme 4 · Emerald Diagonal Broadcast",
 };
 
 export interface ScorerEvent {

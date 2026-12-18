@@ -555,9 +555,9 @@ export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const tossSummary = tossWinner ? `${shortName(tossWinner)} won the toss & chose to ${match.toss_decision === "bat" ? "bat" : "bowl"}` : "Toss details not set";
   const matchTitle = match.rules_config?.match_title || match.venue || "JamCric Live Cricket";
   const displaySquad = config.active_graphic === "team_a_squad" ? teamA : config.active_graphic === "team_b_squad" ? teamB : null;
-  const themeId: OverlayThemeId = config.theme === "modern_carbon" || config.theme === "royal_saffron" ? config.theme : "broadcast_blue";
+  const themeId: OverlayThemeId = config.theme === "modern_carbon" || config.theme === "royal_saffron" || config.theme === "emerald_diagonal" ? config.theme : "broadcast_blue";
 
-  if (themeId === "royal_saffron") {
+  if (themeId === "royal_saffron" || themeId === "emerald_diagonal") {
     return <RoyalSaffronOverlay match={match} innings={innings} summaryInnings={data.summaryInnings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} showCareerRuns={config.show_career_runs === true} showCareerWickets={config.show_career_wickets === true} careerRuns={data.careerRuns} careerWickets={data.careerWickets} graphic={graphic} lowerThird={lowerThird} speedKph={config.speed_kph ?? null} speedVisible={speedVisible} statGraphic={statGraphic} introPhase={introPhase} />;
   }
 

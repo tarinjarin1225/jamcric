@@ -23,6 +23,14 @@ export const overlayThemes = [
     description: "A bold blue and saffron live package with rolling scores, match context, squad cards, and animated event lower thirds.",
     preview: { background: "linear-gradient(105deg, #071A49, #123C91 52%, #081638)", accent: "#F59E0B", foreground: "#FFFFFF", detail: "linear-gradient(90deg, #F59E0B, #FDBA74)" },
   },
+  {
+    id: "emerald_diagonal",
+    number: 4,
+    name: "Emerald Diagonal Broadcast",
+    title: "Emerald Forest / Gold",
+    description: "A diagonal emerald broadcast package with crisp white data bars and gold accents.",
+    preview: { background: "linear-gradient(105deg, #0B4E24, #0F6A30 52%, #063317)", accent: "#FFD600", foreground: "#FFFFFF", detail: "linear-gradient(90deg, #FFD600, #F2C94C)" },
+  },
 ] as const;
 
 export type OverlayThemeId = (typeof overlayThemes)[number]["id"];

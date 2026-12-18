@@ -686,6 +686,63 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     if (await persistLineup(field, player.id)) setActivePickerRole(null);
   }
 
+  async function addActivePickerPlayer(name: string, role: "striker" | "non_striker" | "bowler"): Promise<boolean> {
+    if (!canControl || !name.trim()) return false;
+    const team = role === "bowler" ? bowlingTeam : battingTeam;
+    const field = role === "striker" ? "striker_id" : role === "non_striker" ? "non_striker_id" : "current_bowler_id";
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const supabase = createClient();
+      const { data: playerRow, error: playerError } = await supabase.from("players").insert({
+        full_name: name.trim(),
+        jersey_number: null,
+        playing_role: role === "bowler" ? "Bowler" : "Batter",
+        batting_style: "Right-hand bat",
+        created_by: userId,
+      }).select("id, full_name, player_code, jersey_number, avatar_url, batting_style, bowling_style, playing_role").single();
+      if (playerError) throw playerError;
+
+      const { error: teamPlayerError } = await supabase.from("team_players").insert({ team_id: team.id, player_id: playerRow.id, is_captain: false });
+      if (teamPlayerError) {
+        await supabase.from("players").delete().eq("id", playerRow.id);
+        throw teamPlayerError;
+      }
+
+      const hadMatchRows = team.players.some((player) => player.has_match_row);
+      const matchSquadRows = hadMatchRows
+        ? [{ match_id: match.id, team_id: team.id, player_id: playerRow.id, is_playing_xi: true }]
+        : [
+          ...team.players.map((player) => ({ match_id: match.id, team_id: team.id, player_id: player.id, is_playing_xi: player.is_playing_xi })),
+          { match_id: match.id, team_id: team.id, player_id: playerRow.id, is_playing_xi: true },
+        ];
+      const { error: matchPlayerError } = await supabase.from("match_squads").insert(matchSquadRows);
+      if (matchPlayerError) {
+        await supabase.from("team_players").delete().eq("team_id", team.id).eq("player_id", playerRow.id);
+        await supabase.from("players").delete().eq("id", playerRow.id);
+        throw matchPlayerError;
+      }
+
+      const newPlayer: ScorerPlayer = { ...playerRow, is_playing_xi: true, has_match_row: true };
+      updateLocalTeam(team.id, (players) => [...players.map((player) => hadMatchRows ? player : { ...player, has_match_row: true }), newPlayer].sort((a, b) => {
+        const aJersey = a.jersey_number ?? Number.MAX_SAFE_INTEGER;
+        const bJersey = b.jersey_number ?? Number.MAX_SAFE_INTEGER;
+        return aJersey - bJersey || a.full_name.localeCompare(b.full_name);
+      }));
+
+      if (!(await persistLineup(field, newPlayer.id))) return false;
+      setNotice(`${newPlayer.full_name} added to ${team.name} and selected.`);
+      setActivePickerRole(null);
+      return true;
+    } catch (addError) {
+      setError(getError(addError));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggleMatchPlayer(teamId: string, playerId: string): Promise<boolean> {
     if (!canControl) return false;
     const team = teamId === teamA.id ? teamA : teamB;
@@ -874,7 +931,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
 
       {canControl && showWicketPanel && <WicketPanel battingPlayers={battingPlayers} bowlingPlayers={bowlingPlayers} strikerId={innings.striker_id ?? ""} nonStrikerId={innings.non_striker_id ?? ""} dismissedPlayerId={dismissedPlayerId} onDismissedChange={setDismissedPlayerId} dismissalType={dismissalType} onDismissalTypeChange={setDismissalType} fielderId={fielderId} onFielderChange={setFielderId} incomingPlayerId={incomingPlayerId} onIncomingChange={setIncomingPlayerId} onCancel={() => setShowWicketPanel(false)} onConfirm={() => void saveDelivery({ isWicket: true, dismissalType, dismissedPlayerId, fielderId: fielderId || null, nextBatterId: incomingPlayerId || null })} isFreeHit={isFreeHit} busy={busy} />}
 
-      {canControl && activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} />}
+      {canControl && activePickerRole && activePickerTeam && <ScorerPlayerPicker team={activePickerTeam} players={activePickerPlayerList} selectedId={activePickerRole === "striker" ? innings.striker_id ?? "" : activePickerRole === "non_striker" ? innings.non_striker_id ?? "" : innings.current_bowler_id ?? ""} disabledId={activePickerDisabledId ?? ""} busy={busy} onClose={() => setActivePickerRole(null)} onChoose={(player) => void selectActivePlayer(activePickerRole, player)} onAdd={(name) => addActivePickerPlayer(name, activePickerRole)} />}
 
       {canControl && showStudio && <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/70 p-2 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowStudio(false); }}><section className="relative flex min-h-[260px] w-full max-w-2xl max-h-[92dvh] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl sm:p-5"><header className="mb-4 flex shrink-0 items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.15em] text-emerald-300">Quick controls</p><h2 className="mt-1 text-lg font-bold text-white">Studio &amp; Squad</h2></div><button type="button" onClick={() => setShowStudio(false)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-300">×</button></header><div className="min-h-[180px] flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
         <div className="mb-4 grid gap-2 sm:grid-cols-3"><button type="button" onClick={() => void copyOverlayUrl()} className="min-h-11 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.07] px-3 text-sm font-bold text-emerald-200">{copied ? "Copied OBS / PRISM URL" : "Copy PRISM / OBS Overlay Link"}</button><button type="button" onClick={() => void openScoreboard()} className="min-h-11 rounded-lg border border-amber-300/30 bg-amber-300/[0.08] px-3 text-sm font-bold text-amber-100">Scoreboard</button><Link href={`/overlay/${match.id}`} target="_blank" className="flex min-h-11 items-center justify-center rounded-lg border border-white/10 px-3 text-sm font-semibold text-slate-200">Preview Overlay</Link></div>
@@ -899,8 +956,23 @@ function RunKey({ runs, text, label, tone = "default", disabled, onClick }: { ru
   return <button type="button" disabled={disabled} onClick={onClick} aria-label={`${runs} runs, ${label.toLowerCase()}`} className={`min-h-[4.1rem] rounded-xl border transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${toneClass}`}><span className="block text-2xl font-black leading-none">{text}</span><span className="mt-1 block text-[8px] font-black tracking-[0.12em] opacity-70">{label}</span></button>;
 }
 
-function ScorerPlayerPicker({ team, players, selectedId, disabledId, busy, onClose, onChoose }: { team: ScorerTeam; players: ScorerPlayer[]; selectedId: string; disabledId: string; busy: boolean; onClose: () => void; onChoose: (player: ScorerPlayer) => void }) {
-  return <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/70 p-2 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-label={`Choose a player for ${team.name}`} className="relative flex min-h-[260px] w-full max-w-md max-h-[92dvh] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"><header className="shrink-0 border-b border-white/[0.07] bg-slate-900 p-4"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-wide text-emerald-300">{team.name}</p><h2 className="mt-1 font-bold text-white">Select {team.name} player</h2></div><button type="button" onClick={onClose} aria-label="Close" className="h-9 w-9 rounded-lg border border-white/10 text-slate-300">×</button></div></header><div className="min-h-[180px] flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] p-2"><p className="px-2 py-2 text-[9px] font-black uppercase tracking-[0.14em] text-slate-500">Team squad</p>{players.length === 0 && <p className="px-2 py-5 text-sm text-slate-500">No squad players available.</p>}{players.map((player) => <button key={player.id} type="button" disabled={busy || player.id === disabledId} onClick={() => onChoose(player)} className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition hover:bg-white/[0.05] disabled:opacity-40 ${selectedId === player.id ? "bg-emerald-400/[0.08]" : ""}`}><span className="min-w-0"><span className="block truncate text-base font-semibold text-slate-100">{playerLabel(player)}</span><span className="text-xs text-slate-500">{player.is_playing_xi ? "In Playing XI" : "From squad · joins XI"}</span></span>{selectedId === player.id && <span className="text-emerald-300">✓</span>}</button>)}</div></section></div>;
+function ScorerPlayerPicker({ team, players, selectedId, disabledId, busy, onClose, onChoose, onAdd }: { team: ScorerTeam; players: ScorerPlayer[]; selectedId: string; disabledId: string; busy: boolean; onClose: () => void; onChoose: (player: ScorerPlayer) => void; onAdd: (name: string) => Promise<boolean> }) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [addError, setAddError] = useState("");
+
+  async function submitNewPlayer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim()) {
+      setAddError("Enter a player name.");
+      return;
+    }
+    setAddError("");
+    const added = await onAdd(name);
+    if (!added) setAddError("Could not add player. Check the message and try again.");
+  }
+
+  return <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/70 p-2 sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section role="dialog" aria-modal="true" aria-label={`Choose a player for ${team.name}`} className="relative flex min-h-[260px] w-full max-w-md max-h-[92dvh] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"><header className="shrink-0 border-b border-white/[0.07] bg-slate-900 p-4"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-wide text-emerald-300">{team.name}</p><h2 className="mt-1 font-bold text-white">Select {team.name} player</h2></div><div className="flex shrink-0 items-center gap-2"><button type="button" disabled={busy} onClick={() => { setAdding((current) => !current); setAddError(""); }} className="min-h-9 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 text-xs font-bold text-emerald-200 disabled:opacity-50">{adding ? "Cancel Add" : "+ Add New Player"}</button><button type="button" onClick={onClose} aria-label="Close" className="h-9 w-9 rounded-lg border border-white/10 text-slate-300">×</button></div></div>{adding && <form onSubmit={(event) => void submitNewPlayer(event)} className="mt-3 flex flex-wrap gap-2"><input autoFocus value={name} onChange={(event) => setName(event.target.value)} disabled={busy} aria-label="Player name" placeholder="Player Name" className="min-h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0B1120] px-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"/><button type="submit" disabled={busy || !name.trim()} className="min-h-10 rounded-lg bg-emerald-400 px-3 text-xs font-black text-slate-950 disabled:opacity-50">{busy ? "Adding…" : "Add & Select"}</button><button type="button" disabled={busy} onClick={() => { setAdding(false); setName(""); setAddError(""); }} className="min-h-10 rounded-lg border border-white/10 px-3 text-xs font-semibold text-slate-300 disabled:opacity-50">Cancel</button>{addError && <p role="alert" className="w-full text-xs text-rose-300">{addError}</p>}</form>}</header><div className="min-h-[180px] flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] p-2"><p className="px-2 py-2 text-[9px] font-black uppercase tracking-[0.14em] text-slate-500">Team squad</p>{players.length === 0 && <p className="px-2 py-5 text-sm text-slate-500">No squad players available.</p>}{players.map((player) => <button key={player.id} type="button" disabled={busy || player.id === disabledId} onClick={() => onChoose(player)} className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 text-left transition hover:bg-white/[0.05] disabled:opacity-40 ${selectedId === player.id ? "bg-emerald-400/[0.08]" : ""}`}><span className="min-w-0"><span className="block truncate text-base font-semibold text-slate-100">{player.full_name}</span><span className="text-xs text-slate-500">{player.is_playing_xi ? "In Playing XI" : "From squad · joins XI"}</span></span>{selectedId === player.id && <span className="text-emerald-300">✓</span>}</button>)}</div></section></div>;
 }
 
 function WicketPanel({

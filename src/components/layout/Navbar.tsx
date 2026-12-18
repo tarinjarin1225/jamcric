@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 
@@ -11,6 +12,8 @@ const links = [
   { label: "Teams", href: "/teams" },
   { label: "Rankings", href: "/rankings" },
   { label: "Tournaments", href: "/tournaments" },
+  { label: "Profile", href: "/profile" },
+  { label: "Settings", href: "/settings" },
 ];
 
 function CricketMark() {
@@ -32,8 +35,12 @@ function displayName(user: User) {
 }
 
 export default function Navbar() {
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => setDrawerOpen(false), [pathname]);
 
   useEffect(() => {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -78,6 +85,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0B1120]/95 backdrop-blur">
       <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <button type="button" aria-label="Open navigation menu" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 text-slate-200 md:hidden"><span className="text-xl">☰</span></button>
         <Link href="/" aria-label="JamCric home" className="flex shrink-0 items-center gap-2.5">
           <CricketMark />
           <span className="text-xl font-black tracking-tight text-white">Jam<span className="text-[#10B981]">Cric</span></span>
@@ -117,6 +125,14 @@ export default function Navbar() {
           </Link>
         </div>
       </div>
+      {drawerOpen && <div className="fixed inset-0 z-[70] md:hidden">
+        <button type="button" aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-black/70" />
+        <nav aria-label="Side menu" className="relative flex h-full w-[min(20rem,86vw)] flex-col border-r border-white/10 bg-[#0B1120] p-5 shadow-2xl">
+          <div className="mb-7 flex items-center justify-between"><span className="text-lg font-black">Jam<span className="text-[#10B981]">Cric</span></span><button type="button" onClick={() => setDrawerOpen(false)} className="h-10 w-10 rounded-lg border border-white/10 text-xl">×</button></div>
+          <div className="space-y-1">{links.map((link) => <Link key={link.href} href={link.href} aria-current={pathname === link.href ? "page" : undefined} className={`flex min-h-12 items-center rounded-xl px-4 text-sm font-semibold ${pathname === link.href ? "bg-emerald-400/10 text-emerald-300" : "text-slate-300 hover:bg-white/5"}`}>{link.label}</Link>)}</div>
+          <div className="mt-auto border-t border-white/10 pt-4"><Link href="/matches/new" className="flex min-h-12 items-center justify-center rounded-xl bg-[#10B981] font-black text-[#052016]">Start Match</Link>{isAdmin && <Link href="/admin" className="mt-2 block rounded-xl px-4 py-3 text-sm text-amber-200">Admin dashboard</Link>}</div>
+        </nav>
+      </div>}
     </header>
   );
 }

@@ -1,9 +1,11 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { uploadImage } from "@/lib/supabase/storage";
+import { teamLogoDataUrl } from "@/lib/teamLogo";
 
 interface TeamEditFormProps {
   teamId: string;
@@ -22,6 +24,9 @@ export default function TeamEditForm({ teamId, name, shortName, description, log
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [logoStyle, setLogoStyle] = useState(0);
+  const [filePreview, setFilePreview] = useState("");
+  const hasGeneratedLogo = logoUrl?.startsWith("data:image/svg+xml,") ?? false;
   const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -29,6 +34,13 @@ export default function TeamEditForm({ teamId, name, shortName, description, log
     setTeamShortName(shortName);
     setTeamDescription(description);
   }, [name, shortName, description]);
+
+  useEffect(() => {
+    if (!logoFile) { setFilePreview(""); return; }
+    const url = URL.createObjectURL(logoFile);
+    setFilePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logoFile]);
 
   function updateShortName(event: ChangeEvent<HTMLInputElement>) {
     setTeamShortName(event.target.value.toUpperCase().slice(0, 5));
@@ -40,7 +52,7 @@ export default function TeamEditForm({ teamId, name, shortName, description, log
     setIsSaving(true);
 
     try {
-      const nextLogoUrl = logoFile ? await uploadImage(logoFile, "team-logos") : logoUrl;
+      const nextLogoUrl = logoFile ? await uploadImage(logoFile, "team-logos") : (hasGeneratedLogo || !logoUrl ? teamLogoDataUrl(teamShortName || teamName, logoStyle) : logoUrl);
       const { error } = await createClient()
         .from("teams")
         .update({
@@ -86,9 +98,14 @@ export default function TeamEditForm({ teamId, name, shortName, description, log
               <textarea rows={3} maxLength={500} value={teamDescription} onChange={(event) => setTeamDescription(event.target.value)} className="w-full rounded-lg border border-white/10 bg-[#111a2b] px-3 py-2.5 text-white outline-none focus:border-emerald-400/60" />
             </label>
             <label className="space-y-1.5 text-sm font-semibold text-slate-300 sm:col-span-2">
-              Team Logo <span className="font-normal text-slate-500">(optional; existing logo is kept if unchanged)</span>
+              Team Logo <span className="font-normal text-slate-500">(custom upload or generated crest)</span>
               <input ref={logoInputRef} type="file" accept="image/*" onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)} className="block min-h-10 w-full cursor-pointer rounded-lg border border-white/10 bg-[#111a2b] text-sm font-normal text-slate-400 file:mr-3 file:min-h-10 file:border-0 file:bg-white/[0.06] file:px-3 file:text-sm file:font-semibold file:text-slate-200" />
               {logoFile && <span className="block text-xs font-normal text-emerald-300">Selected: {logoFile.name}</span>}
+              <span className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0B1120] p-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}<img src={filePreview || (hasGeneratedLogo || !logoUrl ? teamLogoDataUrl(teamShortName || teamName, logoStyle) : logoUrl)} alt="Team crest preview" className="h-16 w-16 rounded-xl object-cover" />
+                <span className="flex-1 text-xs font-normal text-slate-400">{logoFile ? "Custom logo selected" : hasGeneratedLogo || !logoUrl ? "Generated crest · saved with your team" : "Current team logo"}</span>
+                {!logoFile && (hasGeneratedLogo || !logoUrl) && <button type="button" onClick={() => setLogoStyle((style) => style + 1)} className="rounded-lg border border-emerald-400/30 px-3 py-2 text-xs font-bold text-emerald-200">Shuffle</button>}
+              </span>
             </label>
           </div>
           {errorMessage && <p role="alert" className="mt-4 rounded-lg border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-sm text-rose-200">{errorMessage}</p>}

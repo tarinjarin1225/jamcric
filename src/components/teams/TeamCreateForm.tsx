@@ -1,10 +1,12 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { uploadImage } from "@/lib/supabase/storage";
+import { teamLogoDataUrl } from "@/lib/teamLogo";
 
 interface TeamCreateFormProps {
   ownerId: string;
@@ -18,6 +20,15 @@ export default function TeamCreateForm({ ownerId }: TeamCreateFormProps) {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [logoStyle, setLogoStyle] = useState(0);
+  const [filePreview, setFilePreview] = useState("");
+
+  useEffect(() => {
+    if (!logoFile) { setFilePreview(""); return; }
+    const url = URL.createObjectURL(logoFile);
+    setFilePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logoFile]);
 
   function handleShortNameChange(event: ChangeEvent<HTMLInputElement>) {
     setShortName(event.target.value.toUpperCase().slice(0, 5));
@@ -35,7 +46,7 @@ export default function TeamCreateForm({ ownerId }: TeamCreateFormProps) {
     setIsSubmitting(true);
     try {
       const supabase = createClient();
-      const logoUrl = logoFile ? await uploadImage(logoFile) : null;
+      const logoUrl = logoFile ? await uploadImage(logoFile) : teamLogoDataUrl(shortName || name, logoStyle);
       const { data, error } = await supabase
         .from("teams")
         .insert({
@@ -81,9 +92,14 @@ export default function TeamCreateForm({ ownerId }: TeamCreateFormProps) {
           </label>
 
           <label className="block space-y-1.5 text-sm font-semibold text-slate-300">
-            Team Logo <span className="font-normal text-slate-500">(optional)</span>
+            Team Logo <span className="font-normal text-slate-500">(upload or use the generated crest)</span>
             <input type="file" accept="image/*" onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)} className="block min-h-11 w-full cursor-pointer rounded-lg border border-white/10 bg-[#0B1120] text-sm text-slate-400 file:mr-4 file:min-h-11 file:border-0 file:bg-white/[0.06] file:px-3 file:text-sm file:font-semibold file:text-slate-200 hover:file:bg-white/10" />
             {logoFile && <span className="block text-xs font-normal text-emerald-300">Selected: {logoFile.name}</span>}
+            <span className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0B1120] p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}<img src={filePreview || teamLogoDataUrl(shortName || name, logoStyle)} alt="Team crest preview" className="h-16 w-16 rounded-xl object-cover" />
+              <span className="flex-1 text-xs font-normal text-slate-400">{logoFile ? "Custom logo selected" : "Automatic broadcast crest · saved with your team"}</span>
+              {!logoFile && <button type="button" onClick={() => setLogoStyle((style) => style + 1)} className="rounded-lg border border-emerald-400/30 px-3 py-2 text-xs font-bold text-emerald-200">Shuffle</button>}
+            </span>
           </label>
 
           <label className="block space-y-1.5 text-sm font-semibold text-slate-300">

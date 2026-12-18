@@ -13,7 +13,7 @@ export default async function LiveMatchPage({ params }: { params: { matchId: str
   if (!matchData) notFound();
   const [{ data: inningsData }, { data: rosterData }] = await Promise.all([
     supabase.from("innings").select("*").eq("match_id", params.matchId).order("innings_number", { ascending: true }),
-    supabase.from("team_players").select("team_id, players(id, full_name, player_code, jersey_number, playing_role)").in("team_id", [matchData.team_a_id, matchData.team_b_id]),
+    supabase.from("team_players").select("team_id, players(id, full_name, playing_role)").in("team_id", [matchData.team_a_id, matchData.team_b_id]),
   ]);
   const innings = inningsData ?? [];
   const { data: eventData } = innings.length

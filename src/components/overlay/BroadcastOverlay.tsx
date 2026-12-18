@@ -192,7 +192,7 @@ function triggerForEvent(event: OverlayBallEvent): GraphicEvent | null {
   return null;
 }
 
-export default function BroadcastOverlay({ matchId, themeOverride }: { matchId: string; themeOverride?: string }) {
+export default function BroadcastOverlay({ matchId }: { matchId: string }) {
   const [data, setData] = useState<OverlayState | null>(null);
   const [graphic, setGraphic] = useState<OverlayGraphicState | null>(null);
   const [lowerThird, setLowerThird] = useState<LowerThirdData | null>(null);
@@ -555,8 +555,7 @@ export default function BroadcastOverlay({ matchId, themeOverride }: { matchId: 
   const tossSummary = tossWinner ? `${shortName(tossWinner)} won the toss & chose to ${match.toss_decision === "bat" ? "bat" : "bowl"}` : "Toss details not set";
   const matchTitle = match.rules_config?.match_title || match.venue || "JamCric Live Cricket";
   const displaySquad = config.active_graphic === "team_a_squad" ? teamA : config.active_graphic === "team_b_squad" ? teamB : null;
-  const queryTheme = themeOverride === "2" ? "modern_carbon" : themeOverride === "3" ? "royal_saffron" : themeOverride === "1" ? "broadcast_blue" : themeOverride;
-  const themeId: OverlayThemeId = queryTheme === "modern_carbon" || queryTheme === "royal_saffron" ? queryTheme : queryTheme === "broadcast_blue" ? "broadcast_blue" : config.theme === "modern_carbon" || config.theme === "royal_saffron" ? config.theme : "broadcast_blue";
+  const themeId: OverlayThemeId = config.theme === "modern_carbon" || config.theme === "royal_saffron" ? config.theme : "broadcast_blue";
 
   if (themeId === "royal_saffron") {
     return <RoyalSaffronOverlay match={match} innings={innings} summaryInnings={data.summaryInnings} teamA={teamA} teamB={teamB} battingTeam={battingTeam} bowlingTeam={bowlingTeam} striker={striker} nonStriker={nonStriker} bowler={bowler} runs={runs} wickets={wickets} legalBalls={legalBalls} ballsPerOver={ballsPerOver} overEvents={overEvents} allEvents={events} target={target} runsNeeded={runsNeeded} ballsRemaining={ballsRemaining} crr={legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00"} tossSummary={tossSummary} bowlerRuns={bowlerRuns} bowlerWickets={bowlerWickets} bowlerOvers={bowlerOvers} matchTitle={matchTitle} activeGraphic={config.active_graphic} showScoreBug={config.show_score_bug} showCareerRuns={config.show_career_runs === true} showCareerWickets={config.show_career_wickets === true} careerRuns={data.careerRuns} careerWickets={data.careerWickets} graphic={graphic} lowerThird={lowerThird} speedKph={config.speed_kph ?? null} speedVisible={speedVisible} statGraphic={statGraphic} introPhase={introPhase} />;

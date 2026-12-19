@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -232,6 +232,9 @@ function detailedBowlerFigures(events: ScorerEvent[], playerId: string, ballsPer
   return { legalBalls, runs, wickets, maidens, economy: legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00" };
 }
 
+type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone";
+type CommentaryLine = { speaker: "host" | "expert"; text: string; audioBase64?: string };
+
 export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
   const router = useRouter();
   const [match, setMatch] = useState(initialMatch);
@@ -269,6 +272,81 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const [scoreboardTab, setScoreboardTab] = useState<"scoreboard" | "overs">("scoreboard");
   const [scoreboardBusy, setScoreboardBusy] = useState(false);
   const [showScoreboard, setShowScoreboard] = useState(false);
+  const [commentaryEnabled, setCommentaryEnabled] = useState(false);
+  const [commentaryVolume, setCommentaryVolume] = useState(0.8);
+  const [commentaryLatest, setCommentaryLatest] = useState("");
+  const [commentaryPending, setCommentaryPending] = useState(0);
+  const commentaryQueue = useRef<Array<CommentaryLine & { eventType?: CommentaryEventType }>>([]);
+  const commentaryPlaying = useRef(false);
+  const commentaryVolumeRef = useRef(commentaryVolume);
+  const commentaryRequestChain = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => { commentaryVolumeRef.current = commentaryVolume; }, [commentaryVolume]);
+
+  function queueCommentary(lines: CommentaryLine[], eventType?: CommentaryEventType) {
+    commentaryQueue.current.push(...lines.map((line) => ({ ...line, eventType })));
+    setCommentaryPending(commentaryQueue.current.length + (commentaryPlaying.current ? 1 : 0));
+    if (commentaryPlaying.current) return;
+    commentaryPlaying.current = true;
+    const playNext = () => {
+      const line = commentaryQueue.current.shift();
+      setCommentaryPending(commentaryQueue.current.length + (line ? 1 : 0));
+      if (!line) {
+        commentaryPlaying.current = false;
+        return;
+      }
+      setCommentaryLatest(`${line.speaker === "host" ? "Host" : "Expert"}: ${line.text}`);
+      if (!("speechSynthesis" in window)) {
+        globalThis.setTimeout(playNext, 10);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(line.text);
+      utterance.lang = "bn-BD";
+      utterance.volume = commentaryVolumeRef.current;
+      if (["four", "six", "wicket"].includes(line.eventType ?? "")) { utterance.rate = 1.12; utterance.pitch = 1.06; }
+      const voiceNeedle = line.speaker === "host" ? "pradeep" : "nabanita";
+      const voice = window.speechSynthesis.getVoices().find((item) => item.name.toLowerCase().includes(voiceNeedle) || item.voiceURI.toLowerCase().includes(voiceNeedle));
+      if (voice) utterance.voice = voice;
+      utterance.onend = playNext;
+      utterance.onerror = playNext;
+      window.speechSynthesis.speak(utterance);
+    };
+    playNext();
+  }
+
+  function requestCommentary(eventType: CommentaryEventType, score: { total_runs: number; wickets: number; legal_balls: number }, batterRuns = strikerStats.runs, batterBalls = strikerStats.balls) {
+    if (!commentaryEnabled) return;
+    const payload = {
+      eventType,
+      runs: score.total_runs - totals.total_runs,
+      totalScore: score.total_runs,
+      wickets: score.wickets,
+      overs: overText(score.legal_balls, ballsPerOver),
+      strikerName: striker?.full_name ?? "Batter",
+      strikerRuns: batterRuns,
+      strikerBalls: batterBalls,
+      bowlerName: currentBowler?.full_name ?? "Bowler",
+      bowlerFigures: bowlerStats.figures,
+      battingTeam: battingTeam.name,
+      bowlingTeam: bowlingTeam.name,
+      target,
+      crr: score.legal_balls > 0 ? (score.total_runs * ballsPerOver / score.legal_balls).toFixed(2) : "0.00",
+    };
+    commentaryRequestChain.current = commentaryRequestChain.current.then(async () => {
+      try {
+        const response = await fetch("/api/commentary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        if (!response.ok) throw new Error("Commentary unavailable");
+        const result = await response.json() as { lines?: CommentaryLine[] };
+        if (Array.isArray(result.lines)) queueCommentary(result.lines, eventType);
+      } catch {
+        setCommentaryLatest("Commentary could not be generated. Try again shortly.");
+      }
+    });
+  }
+
+  function testCommentaryVoice() {
+    queueCommentary([{ speaker: "host", text: "স্বাগতম JamCric live commentary-te, ekhon match-er action shuru hok!" }]);
+  }
 
   useEffect(() => {
     if (!showStudio) return;
@@ -386,6 +464,17 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         + ((input.extraType === "bye" || input.extraType === "leg_bye") ? (input.extraRuns ?? 0) : 0);
       const oddRuns = rotationRuns % 2 === 1;
       const overEnded = isLegal && nextTotals.legal_balls > 0 && nextTotals.legal_balls % ballsPerOver === 0;
+      const batterAfterBall = batterFigures(nextEvents, innings.striker_id);
+      const reachedMilestone = [50, 100].some((milestone) => strikerStats.runs < milestone && batterAfterBall.runs >= milestone);
+      const commentaryEvent: CommentaryEventType = input.isWicket ? "wicket"
+        : reachedMilestone ? "milestone"
+          : input.extraType === "wide" ? "wide"
+            : input.extraType === "no_ball" ? "noball"
+              : (input.runsOffBat ?? 0) === 6 ? "six"
+                : (input.runsOffBat ?? 0) === 4 ? "four"
+                  : (input.runsOffBat ?? 0) === 0 ? "dot" : "run";
+      requestCommentary(commentaryEvent, nextTotals, batterAfterBall.runs, batterAfterBall.balls);
+      if (overEnded) requestCommentary("over_end", nextTotals, batterAfterBall.runs, batterAfterBall.balls);
       let nextStriker: string | null = innings.striker_id;
       let nextNonStriker: string | null = innings.non_striker_id;
       if (oddRuns) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
@@ -891,6 +980,18 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         {isFreeHit && <div className="mt-3 text-center text-[10px] font-black uppercase tracking-[0.16em] text-amber-200">Free Hit</div>}
         {match.result_summary && <p className="mt-3 text-center text-sm font-black text-amber-100">{match.result_summary}</p>}
       </section>
+
+      {canControl && <section className="rounded-xl border border-emerald-300/20 bg-[#111a2b] p-3" aria-label="AI Live Commentary">
+        <div className="flex items-center justify-between gap-3">
+          <div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-emerald-300">AI Live Commentary</p><p className="mt-0.5 text-[10px] text-slate-500">{commentaryPending ? `${commentaryPending} line${commentaryPending === 1 ? "" : "s"} in queue` : "Banglish · Host + Expert"}</p></div>
+          <button type="button" role="switch" aria-checked={commentaryEnabled} onClick={() => setCommentaryEnabled((enabled) => !enabled)} className={`min-h-9 rounded-lg border px-3 text-xs font-black transition ${commentaryEnabled ? "border-emerald-300/40 bg-emerald-400/15 text-emerald-200" : "border-white/10 bg-white/[0.03] text-slate-400"}`}>{commentaryEnabled ? "ON" : "OFF"}</button>
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <label className="flex min-w-0 flex-1 items-center gap-2 text-[10px] font-semibold text-slate-400">Volume<input aria-label="Commentary volume" type="range" min="0" max="1" step="0.05" value={commentaryVolume} onChange={(event) => setCommentaryVolume(Number(event.target.value))} className="min-w-0 flex-1 accent-emerald-400"/><span className="w-8 text-right tabular-nums">{Math.round(commentaryVolume * 100)}%</span></label>
+          <button type="button" onClick={testCommentaryVoice} className="min-h-9 shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/[0.08] px-3 text-[10px] font-black text-amber-100">Test Voice</button>
+        </div>
+        <p aria-live="polite" className="mt-3 min-h-10 rounded-lg border border-white/[0.06] bg-[#0B1120] px-3 py-2 text-xs leading-5 text-slate-300">{commentaryLatest || "Latest commentary will appear here when enabled."}</p>
+      </section>}
 
       <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#111a2b]">
         <PlayerRow label="Striker" player={striker} subtitle="On strike" figures={`${strikerStats.runs} (${strikerStats.balls})`} icon="⚡" onClick={() => openActivePicker("striker")} interactive={canControl} trailing={canControl ? <button type="button" disabled={!innings.striker_id || !innings.non_striker_id || busy} onClick={(event) => { event.stopPropagation(); void swapStrike(); }} className="rounded-lg border border-emerald-400/20 px-2.5 py-1.5 text-[10px] font-black text-emerald-300 disabled:opacity-40">Swap ⇅</button> : undefined} />

@@ -8,9 +8,10 @@ const systemPrompt = "আপনি বাংলাদেশের সরাস�
 const eventTypes = ["dot", "run", "four", "six", "wicket", "wide", "noball", "over_end", "milestone", "discussion", "innings_break"] as const;
 type EventType = typeof eventTypes[number];
 type Speaker = "host" | "expert";
-type Emotion = "excited" | "sad" | "tense" | "calm" | "celebration";
+type Emotion = "excited" | "sad" | "tense" | "frustrated" | "calm" | "celebration";
 type Line = { speaker: Speaker; text: string; emotion: Emotion; audioBase64?: string; audioMimeType?: "audio/mpeg" | "audio/wav"; ttsEngine?: "gemini" | "edge" | "browser"; debugError?: string };
 type SpeechProsody = { rate: string; pitch: string };
+type EdgeProsody = SpeechProsody & { volume: string };
 
 function pcmToWav(pcm: Buffer): Buffer {
   const header = Buffer.alloc(44);
@@ -123,15 +124,20 @@ function templateLines(eventType: EventType, body: Record<string, unknown>): Lin
   return [first, expert];
 }
 
-function prosodyFor(emotion: Emotion): SpeechProsody {
-  if (emotion === "excited" || emotion === "celebration") return { rate: "+18%", pitch: "+8Hz" };
-  if (emotion === "sad") return { rate: "-10%", pitch: "-6Hz" };
-  if (emotion === "tense") return { rate: "+5%", pitch: "-2Hz" };
-  return { rate: "-2%", pitch: "+0Hz" };
+function prosodyFor(emotion: Emotion): EdgeProsody {
+  if (emotion === "celebration") return { rate: "+16%", pitch: "+9Hz", volume: "+10%" };
+  if (emotion === "excited") return { rate: "+12%", pitch: "+6Hz", volume: "+6%" };
+  if (emotion === "sad") return { rate: "-12%", pitch: "-6Hz", volume: "-4%" };
+  if (emotion === "tense" || emotion === "frustrated") return { rate: "+5%", pitch: "-3Hz", volume: "+2%" };
+  return { rate: "-2%", pitch: "+0Hz", volume: "+0%" };
+}
+
+function cleanBengaliForTts(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, " ").replace(/[*_~`#>]/g, "").replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF]/g, "").replace(/…|\.{2,}/g, ", ").replace(/!+/g, ".").replace(/\s+([,.?])/g, "$1").replace(/\s+/g, " ").trim();
 }
 
 async function synthesizeLine(line: Line): Promise<Line> {
-  try {
+  if (process.env.ENABLE_GEMINI_TTS === "true") try {
     const audio = await synthesizeGeminiTts(line.text, line.speaker === "host" ? "Host" : "Expert", line.emotion);
     return { ...line, ...audio, ttsEngine: "gemini" };
   } catch (error) {
@@ -144,7 +150,7 @@ async function synthesizeLine(line: Line): Promise<Line> {
   try {
     const voice = line.speaker === "host" ? "bn-BD-PradeepNeural" : "bn-BD-NabanitaNeural";
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(line.text, prosodyFor(line.emotion));
+    const { audioStream } = tts.toStream(cleanBengaliForTts(line.text), prosodyFor(line.emotion));
     const chunks: Buffer[] = [];
     for await (const chunk of audioStream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     const audio = Buffer.concat(chunks);
@@ -181,12 +187,12 @@ export async function POST(request: Request) {
     lines = templateLines(eventType, body);
   } else {
     try {
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: `Return only JSON matching {"lines":[{"speaker":"host|expert","text":"...","emotion":"excited|sad|tense|calm|celebration"}]} . For ${eventType}, return ${["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType) ? "exactly two short lines (Host first, Expert second)" : "exactly one short Host line"}. Include emotion for every line. Never repeat phrases, sentence starters, or structure from recentLines: ${JSON.stringify(body.recentLines ?? [])}. Vary the angle each ball: placement, running, gaps, fielding effort, bowling line, crowd, pressure. includeScore is ${includeScore}. If false, never say the score, wicket count, over or run rate. If true, mention the full score only when natural. Never put an over decimal in spoken text. Discussion topic: ${String(body.topic ?? "")}. Match data: ${JSON.stringify(promptBody)}` }] }],
+          contents: [{ role: "user", parts: [{ text: `Return only JSON matching {"lines":[{"speaker":"Host|Expert","text":"...","emotion":"celebration|excited|sad|tense|frustrated|calm"}]}. Write deeply expressive conversational Bangladeshi Bengali cricket commentary: Host energetic play-by-play, Expert warm emotional analysis. For ${eventType}, return ${["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType) ? "exactly two short lines (Host first, Expert second)" : "exactly one short Host line"}. Always naturally mention real strikerName and/or bowlerName on boundaries, sixes, wickets, and key runs. Never repeat sentence starters, phrases, or structures from recentLines: ${JSON.stringify(body.recentLines ?? [])}. Make fresh reactions for 1, 2, 3, 4, 6, dot, wide, noball, wicket, discussion; vary gap placement, hard running, fielder chase, bowling line, pitch/weather, crowd hype. Use spoken cues and pauses: ওয়াও!, অবিশ্বাস্য!, আহ্, কী দারুণ!, ইশ্, একটুর জন্য!, চমৎকার!, এটা কী হলো! includeScore is ${includeScore}; only mention total score when true. Never write decimal overs such as 2.2; say them in words such as দুই ওভার দুই বল. Discussion topic: ${String(body.topic ?? "")}. Match data: ${JSON.stringify(promptBody)}` }] }],
           generationConfig: { temperature: 1.0, responseMimeType: "application/json", maxOutputTokens: 300 },
         }),
         signal: AbortSignal.timeout(8000),

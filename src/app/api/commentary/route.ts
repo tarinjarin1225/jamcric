@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const systemPrompt = "আপনি বাংলাদেশের সরাসরি ক্রিকেট সম্প্রচারের প্রাণবন্ত ধারাভাষ্যকার। স্বাভাবিক, আবেগপূর্ণ spoken Bangladeshi Bengali বলুন; ‘ওয়াও!’, ‘অবিশ্বাস্য!’, ‘আহ্, কী দারুণ!’, ‘ইশ্, কী হয়ে গেল!’, ‘একদম জমে গেছে!’ এবং কমা, !, ... দিয়ে বিরতি স্বাভাবিকভাবে ব্যবহার করুন। সাধারণ বলে সংক্ষিপ্ত থাকুন। boundary, ছক্কা, wicket এবং key ball-এ প্রদত্ত বাস্তব strikerName, nonStrikerName এবং/অথবা bowlerName অবশ্যই স্বাভাবিকভাবে বলুন; নাম বানাবেন না। includeScore false হলে স্কোর, উইকেট সংখ্যা, ওভার বা রান রেট বলবেন না। দশমিক ওভার নয়, কথায় বলুন, যেমন ‘দুই ওভার দুই বল’। প্রতিটি লাইনে emotion excited, sad, tense, calm অথবা celebration দিন। Host ও Expert আলাদা মন্তব্য করবেন, সাম্প্রতিক মন্তব্য পুনরাবৃত্তি করবেন না।";
 const eventTypes = ["dot", "run", "four", "six", "wicket", "wide", "noball", "over_end", "milestone", "discussion", "innings_break"] as const;
 type EventType = typeof eventTypes[number];
 type Speaker = "host" | "expert";
 type Emotion = "excited" | "sad" | "tense" | "calm" | "celebration";
-type Line = { speaker: Speaker; text: string; emotion: Emotion; audioBase64?: string; audioMimeType?: "audio/mpeg" | "audio/wav" };
+type Line = { speaker: Speaker; text: string; emotion: Emotion; audioBase64?: string; audioMimeType?: "audio/mpeg" | "audio/wav"; ttsEngine?: "gemini" | "edge" | "browser"; debugError?: string };
 type SpeechProsody = { rate: string; pitch: string };
 
 function pcmToWav(pcm: Buffer): Buffer {
@@ -36,12 +37,12 @@ async function synthesizeGeminiTts(text: string, speaker: "Host" | "Expert", emo
     }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error(`Gemini TTS failed (${response.status})`);
+  if (!response.ok) throw new Error(`Gemini TTS HTTP ${response.status}: ${(await response.text()).slice(0, 240)}`);
   const result: unknown = await response.json();
   const parts = isRecord(result) && Array.isArray(result.candidates) && isRecord(result.candidates[0]) && isRecord(result.candidates[0].content) && Array.isArray(result.candidates[0].content.parts) ? result.candidates[0].content.parts : [];
   const audioPart = parts.find((part) => isRecord(part) && isRecord(part.inlineData) && typeof part.inlineData.data === "string");
   if (!isRecord(audioPart) || !isRecord(audioPart.inlineData) || typeof audioPart.inlineData.data !== "string") throw new Error("Gemini TTS returned no audio");
-  return { audioBase64: pcmToWav(Buffer.from(audioPart.inlineData.data, "base64")).toString("base64"), audioMimeType: "audio/wav" };
+    return { audioBase64: pcmToWav(Buffer.from(audioPart.inlineData.data, "base64")).toString("base64"), audioMimeType: "audio/wav" as const };
 }
 
 const topics = ["ব্যাটারের প্রশংসা ও বর্তমান ফর্ম", "বোলারের লাইন, লেংথ ও পরিকল্পনা", "ফিল্ড সেটিং ও ফাঁকা জায়গা খুঁজে নেওয়া", "পিচ, আবহাওয়া ও আউটফিল্ড", "দর্শক, মাঠের পরিবেশ ও ম্যাচের উত্তেজনা", "রান রেট, জুটি ও লক্ষ্য তাড়া করার চাপ"];
@@ -132,9 +133,12 @@ function prosodyFor(emotion: Emotion): SpeechProsody {
 async function synthesizeLine(line: Line): Promise<Line> {
   try {
     const audio = await synthesizeGeminiTts(line.text, line.speaker === "host" ? "Host" : "Expert", line.emotion);
-    return { ...line, ...audio };
-  } catch {
+    return { ...line, ...audio, ttsEngine: "gemini" };
+  } catch (error) {
     // Gemini TTS is primary; retain Edge TTS only as its failure fallback.
+    const debugError = error instanceof Error ? error.message : "Gemini TTS failed";
+    console.error("[commentary] Gemini TTS failed:", debugError);
+    line = { ...line, debugError };
   }
   const tts = new MsEdgeTTS({ connectionTimeoutMs: 7000, synthesisTimeoutMs: 12000 });
   try {
@@ -144,8 +148,8 @@ async function synthesizeLine(line: Line): Promise<Line> {
     const chunks: Buffer[] = [];
     for await (const chunk of audioStream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     const audio = Buffer.concat(chunks);
-    if (!audio.length) return line;
-    return { ...line, audioBase64: audio.toString("base64"), audioMimeType: "audio/mpeg" };
+    if (!audio.length) return { ...line, ttsEngine: "browser" };
+    return { ...line, audioBase64: audio.toString("base64"), audioMimeType: "audio/mpeg", ttsEngine: "edge" };
   } catch {
     return line;
   } finally {
@@ -170,6 +174,8 @@ export async function POST(request: Request) {
     delete promptBody.crr;
   }
   let lines: Line[];
+  let scriptEngine: "gemini" | "fallback" = "fallback";
+  const debugErrors: string[] = [];
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     lines = templateLines(eventType, body);
@@ -185,11 +191,18 @@ export async function POST(request: Request) {
         }),
         signal: AbortSignal.timeout(8000),
       });
-      if (!response.ok) throw new Error("Gemini request failed");
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 240);
+        throw new Error(`Gemini script HTTP ${response.status}: ${detail}`);
+      }
       const result: unknown = await response.json();
       const candidateText = isRecord(result) && Array.isArray(result.candidates) && isRecord(result.candidates[0]) && isRecord(result.candidates[0].content) && Array.isArray(result.candidates[0].content.parts) && isRecord(result.candidates[0].content.parts[0]) && typeof result.candidates[0].content.parts[0].text === "string" ? result.candidates[0].content.parts[0].text : "";
       lines = cleanLines(candidateText, eventType);
-    } catch {
+      scriptEngine = "gemini";
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Gemini script generation failed";
+      debugErrors.push(message);
+      console.error("[commentary] Gemini script generation failed:", message);
       lines = templateLines(eventType, body);
     }
   }
@@ -199,5 +212,7 @@ export async function POST(request: Request) {
     lines = lines.map((line) => names.some((name) => line.text.includes(name)) ? line : { ...line, text: `${names[0]}—${line.text}` });
   }
   const synthesized = await Promise.all(lines.map((line) => synthesizeLine(line)));
-  return NextResponse.json({ lines: synthesized, source: apiKey ? "gemini" : "template" });
+  for (const line of synthesized) if (line.debugError) debugErrors.push(line.debugError);
+  const ttsEngine = synthesized.some((line) => line.ttsEngine === "edge") ? "edge" : synthesized.some((line) => line.ttsEngine === "gemini") ? "gemini" : "browser";
+  return NextResponse.json({ lines: synthesized, scriptEngine, ttsEngine, ...(debugErrors.length ? { debugError: Array.from(new Set(debugErrors)).join("; ").slice(0, 500) } : {}) });
 }

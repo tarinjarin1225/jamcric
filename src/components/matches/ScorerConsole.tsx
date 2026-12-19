@@ -235,6 +235,7 @@ function detailedBowlerFigures(events: ScorerEvent[], playerId: string, ballsPer
 type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone" | "discussion" | "innings_break";
 type CommentaryEmotion = "excited" | "sad" | "tense" | "calm" | "celebration";
 type CommentaryLine = { speaker: "host" | "expert"; text: string; emotion?: CommentaryEmotion; audioBase64?: string; audioMimeType?: string };
+type CommentaryDiagnostics = { scriptEngine: "gemini" | "fallback"; ttsEngine: "gemini" | "edge" | "browser"; debugError?: string };
 const commentaryTopics = ["ব্যাটারের প্রশংসা ও বর্তমান ফর্ম", "বোলারের লাইন, লেংথ ও পরিকল্পনা", "ফিল্ড সেটিং ও ফাঁকা জায়গা খুঁজে নেওয়া", "পিচ, আবহাওয়া ও আউটফিল্ড", "দর্শক, মাঠের পরিবেশ ও ম্যাচের উত্তেজনা", "রান রেট, জুটি ও লক্ষ্য তাড়া করার চাপ"];
 
 export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
@@ -277,6 +278,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const [commentaryEnabled, setCommentaryEnabled] = useState(false);
   const [commentaryVolume, setCommentaryVolume] = useState(0.8);
   const [commentaryLatest, setCommentaryLatest] = useState("");
+  const [commentaryDiagnostics, setCommentaryDiagnostics] = useState<CommentaryDiagnostics | null>(null);
   const [commentaryPending, setCommentaryPending] = useState(0);
   const [commentaryLoadingCount, setCommentaryLoadingCount] = useState(0);
   const commentaryQueue = useRef<Array<CommentaryLine & { eventType?: CommentaryEventType }>>([]);
@@ -396,8 +398,9 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     return fetch("/api/commentary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Commentary unavailable");
-        const result = await response.json() as { lines?: CommentaryLine[] };
+        const result = await response.json() as { lines?: CommentaryLine[] } & Partial<CommentaryDiagnostics>;
         if (generation !== commentaryPriorityGeneration.current || (!commentaryEnabledRef.current && !options.force)) return;
+        if (result.scriptEngine && result.ttsEngine) setCommentaryDiagnostics({ scriptEngine: result.scriptEngine, ttsEngine: result.ttsEngine, debugError: result.debugError });
         if (Array.isArray(result.lines)) {
           recentLines.current.push(...result.lines.map((line) => line.text));
           recentLines.current = recentLines.current.slice(-8);
@@ -1094,6 +1097,8 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
           <button type="button" onClick={testCommentaryVoice} className="min-h-9 shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/[0.08] px-3 text-[10px] font-black text-amber-100">Test Voice</button>
         </div>
         <p aria-live="polite" className="mt-3 min-h-10 rounded-lg border border-white/[0.06] bg-[#0B1120] px-3 py-2 text-xs leading-5 text-slate-300">{commentaryLatest || "Latest commentary will appear here when enabled."}</p>
+        {commentaryDiagnostics && <div className="mt-1.5 text-[9px] text-slate-500">Script: {commentaryDiagnostics.scriptEngine} • Voice: {commentaryDiagnostics.ttsEngine}</div>}
+        {commentaryDiagnostics?.debugError && <p className="mt-1 text-[9px] leading-4 text-amber-300">{commentaryDiagnostics.debugError}</p>}
       </section>}
 
       <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#111a2b]">

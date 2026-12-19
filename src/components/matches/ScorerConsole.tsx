@@ -234,7 +234,7 @@ function detailedBowlerFigures(events: ScorerEvent[], playerId: string, ballsPer
 
 type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone" | "discussion" | "innings_break";
 type CommentaryEmotion = "excited" | "sad" | "tense" | "calm" | "celebration";
-type CommentaryLine = { speaker: "host" | "expert"; text: string; emotion?: CommentaryEmotion; audioBase64?: string; audioMimeType?: "audio/mpeg" };
+type CommentaryLine = { speaker: "host" | "expert"; text: string; emotion?: CommentaryEmotion; audioBase64?: string; audioMimeType?: string };
 const commentaryTopics = ["ব্যাটারের প্রশংসা ও বর্তমান ফর্ম", "বোলারের লাইন, লেংথ ও পরিকল্পনা", "ফিল্ড সেটিং ও ফাঁকা জায়গা খুঁজে নেওয়া", "পিচ, আবহাওয়া ও আউটফিল্ড", "দর্শক, মাঠের পরিবেশ ও ম্যাচের উত্তেজনা", "রান রেট, জুটি ও লক্ষ্য তাড়া করার চাপ"];
 
 export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
@@ -288,7 +288,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const commentaryRequests = useRef(new Set<AbortController>());
   const discussionAbort = useRef<AbortController | null>(null);
   const discussionTopicIndex = useRef(0);
-  const discussionHistory = useRef<string[]>([]);
+  const recentLines = useRef<string[]>([]);
   const commentaryEnabledRef = useRef(commentaryEnabled);
 
   useEffect(() => { commentaryVolumeRef.current = commentaryVolume; }, [commentaryVolume]);
@@ -391,7 +391,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       target,
       crr: score.legal_balls > 0 ? (score.total_runs * ballsPerOver / score.legal_balls).toFixed(2) : "0.00",
       topic: options.topic,
-      recentHistory: discussionHistory.current.slice(-8),
+      recentLines: recentLines.current.slice(-8),
     };
     return fetch("/api/commentary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal })
       .then(async (response) => {
@@ -399,8 +399,8 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         const result = await response.json() as { lines?: CommentaryLine[] };
         if (generation !== commentaryPriorityGeneration.current || (!commentaryEnabledRef.current && !options.force)) return;
         if (Array.isArray(result.lines)) {
-          discussionHistory.current.push(...result.lines.map((line) => line.text));
-          discussionHistory.current = discussionHistory.current.slice(-12);
+          recentLines.current.push(...result.lines.map((line) => line.text));
+          recentLines.current = recentLines.current.slice(-8);
           queueCommentary(result.lines, eventType);
         }
       })

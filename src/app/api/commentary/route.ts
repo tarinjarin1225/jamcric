@@ -3,26 +3,48 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 
 export const runtime = "nodejs";
 
-const systemPrompt = "আপনি বাংলাদেশের একজন উষ্ণ, স্বাভাবিক ও কথোপকথনের ঢঙের ক্রিকেট ধারাভাষ্যকার। একদম প্রাঞ্জল বাংলাদেশি বাংলায় কথা বলুন; ইংরেজি উচ্চারণের মতো শোনায় এমন শব্দ বা বাক্য এড়িয়ে চলুন। ক্রিকেটের খুব পরিচিত শব্দ যেমন বাউন্ডারি, ছক্কা, উইকেট, ওভার, স্ট্রাইক রেট, পাওয়ারপ্লে ও রান রেট বাংলায় লিখুন। সংক্ষিপ্ত রাখুন: সাধারণ বলের জন্য এক বা দুইটি ঝরঝরে বাক্য, আর হোস্ট ও বিশেষজ্ঞের কথোপকথনের জন্য সর্বোচ্চ দুই বা তিনটি ছোট লাইন। কোনো ইমোজি, মার্কডাউন বা মঞ্চ নির্দেশনা নয়। ডট ও সিঙ্গেলে শান্ত থাকুন; চার, ছক্কা, উইকেট ও মাইলফলকে উচ্ছ্বসিত হোন। আলোচনা হলে দেওয়া বিষয়টি নিয়ে হোস্ট ও বিশেষজ্ঞের স্বতন্ত্র মন্তব্য দিন, সাম্প্রতিক মন্তব্যের পুনরাবৃত্তি করবেন না।";
-const eventTypes = ["dot", "run", "four", "six", "wicket", "wide", "noball", "over_end", "milestone", "discussion"] as const;
+const systemPrompt = "আপনি বাংলাদেশের একটি সরাসরি ক্রিকেট সম্প্রচারের উষ্ণ, প্রাণবন্ত ও অভিজ্ঞ ধারাভাষ্যকার। একদম স্বাভাবিক, আবেগপূর্ণ, মুখে বলার মতো বাংলাদেশি বাংলায় বলুন—যেন সত্যিকারের টিভি সম্প্রচারে দর্শকের সঙ্গে কথা বলছেন, কোনো যান্ত্রিক লেখা পড়ছেন না। স্বাভাবিক বিরতি ও আবেগ বোঝাতে কমা, ... এবং ! ব্যবহার করুন; প্রাসঙ্গিক হলে ‘ওয়াও!’, ‘আহ্, কী দারুণ!’, ‘ইশ্, একটুর জন্য!’, ‘এটা কী হলো!’ বা ‘চমৎকার!’-এর মতো স্বতঃস্ফূর্ত অভিব্যক্তি ব্যবহার করুন, তবে একই কথা বারবার বলবেন না। ক্রিকেটের পরিচিত শব্দও বাংলা হরফে লিখুন। সাধারণ বলে এক বা দুইটি ছোট বাক্য, কথোপকথনে সর্বোচ্চ দুই বা তিনটি ছোট লাইন বলুন। কোনো ইমোজি, মার্কডাউন বা মঞ্চ নির্দেশনা নয়। includeScore false হলে কোনোভাবেই স্কোর, উইকেটের সংখ্যা, ওভার বা রান রেট বলবেন না; শট, বোলিং, প্রতিক্রিয়া ও ম্যাচের আবহে থাকুন। includeScore true হলেই কেবল প্রাসঙ্গিকভাবে স্কোর বলুন। কখনো 2.2 বা ২.২-এর মতো দশমিক ওভার লিখবেন না—সব সময় ‘দুই ওভার দুই বল’-এর মতো কথায় লিখুন। প্রতিটি লাইনে emotion হিসেবে excited, sad, tense, calm অথবা celebration দিন। আলোচনা হলে দেওয়া বিষয় নিয়ে হোস্ট ও বিশেষজ্ঞের আলাদা, স্বাভাবিক মন্তব্য দিন এবং সাম্প্রতিক মন্তব্যের পুনরাবৃত্তি করবেন না।";
+const eventTypes = ["dot", "run", "four", "six", "wicket", "wide", "noball", "over_end", "milestone", "discussion", "innings_break"] as const;
 type EventType = typeof eventTypes[number];
 type Speaker = "host" | "expert";
-type Line = { speaker: Speaker; text: string; audioBase64?: string; audioMimeType?: "audio/mpeg" };
+type Emotion = "excited" | "sad" | "tense" | "calm" | "celebration";
+type Line = { speaker: Speaker; text: string; emotion: Emotion; audioBase64?: string; audioMimeType?: "audio/mpeg" };
 type SpeechProsody = { rate: string; pitch: string };
 
 const topics = ["ব্যাটারের প্রশংসা ও বর্তমান ফর্ম", "বোলারের লাইন, লেংথ ও পরিকল্পনা", "ফিল্ড সেটিং ও ফাঁকা জায়গা খুঁজে নেওয়া", "পিচ, আবহাওয়া ও আউটফিল্ড", "দর্শক, মাঠের পরিবেশ ও ম্যাচের উত্তেজনা", "রান রেট, জুটি ও লক্ষ্য তাড়া করার চাপ"];
-const templates: Record<EventType, string[]> = {
-  dot: ["চমৎকার লাইন আর লেংথ, ব্যাটার এবার কোনো সুযোগই পেলেন না।", "ব্যাটে ঠেকিয়ে দিলেন, এই বলে স্কোরবোর্ডে কোনো পরিবর্তন নেই।"],
-  run: ["দ্রুত এক রান নিয়ে নিলেন, স্ট্রাইক বদলানোটা বেশ জরুরি।", "ফাঁকা জায়গা পেয়ে সহজেই এক রান, এগিয়ে চলেছে ইনিংস।"],
-  four: ["দারুণ শট, ফাঁক গলে বল সোজা বাউন্ডারিতে!", "কী সুন্দর টাইমিং, ফিল্ডারের কিছুই করার ছিল না।"],
-  six: ["বিশাল ছক্কা! বল একেবারে গ্যালারিতে পাঠিয়ে দিলেন!", "কী দারুণ মার, বল সীমানার বাইরেই গিয়ে পড়ল!"],
-  wicket: ["উইকেট! দারুণ এক বল, ব্যাটারকে ফিরতে হচ্ছে সাজঘরে।", "কী গুরুত্বপূর্ণ উইকেট, ম্যাচে এখন নতুন মোড়!"],
-  wide: ["লাইনটা বাইরে, আম্পায়ারের ইশারায় ওয়াইড রান পেল ব্যাটিং দল।", "লেগ সাইডে অনেকটা বাইরে চলে গেল, বাড়তি রান যোগ হলো।"],
-  noball: ["নো বল! সঙ্গে ফ্রি হিট, ব্যাটারের সামনে বড় সুযোগ।", "পা পড়েছে দাগের বাইরে, নো বল দিলেন আম্পায়ার।"],
-  over_end: ["ওভার শেষ, দুই দলই নিজেদের পরিকল্পনা গুছিয়ে নিচ্ছে।", "এই ওভারে দারুণ লড়াই হলো, এবার পরের ওভারের অপেক্ষা।"],
-  milestone: ["দারুণ ইনিংস, এই মাইলফলকটা আত্মবিশ্বাস আরও বাড়াবে।", "গ্যালারিতে করতালি, ব্যাটার আজ সত্যিই ছন্দে আছেন।"],
-  discussion: ["মাঠের এই পরিবেশে প্রতিটি বলেই উত্তেজনা বাড়ছে।", "দুই দলের লড়াই জমে উঠেছে, এখন ছোট সিদ্ধান্তও বড় হয়ে দেখা দেবে।"],
+const templates: Record<EventType, Array<{ text: string; emotion: Emotion }>> = {
+  dot: [{ text: "চমৎকার লাইন আর লেংথ... ব্যাটার এবার কোনো সুযোগই পেলেন না।", emotion: "tense" }, { text: "আহ্, ব্যাটে ঠেকিয়ে দিলেন... বোলার চাপটা ধরে রাখছেন।", emotion: "tense" }],
+  run: [{ text: "দ্রুত এক রান নিয়ে নিলেন, স্ট্রাইক বদলানোটা বেশ জরুরি।", emotion: "calm" }, { text: "ফাঁকা জায়গা পেয়ে সহজেই এক রান... সুন্দর বুদ্ধি।", emotion: "calm" }],
+  four: [{ text: "আহ্, কী দারুণ শট! ফাঁক গলে বল সোজা বাউন্ডারিতে!", emotion: "excited" }, { text: "ওয়াও! কী সুন্দর টাইমিং, ফিল্ডারের কিছুই করার ছিল না!", emotion: "celebration" }],
+  six: [{ text: "বিশাল ছক্কা! বল একেবারে গ্যালারিতে পাঠিয়ে দিলেন!", emotion: "celebration" }, { text: "ওয়াও! কী দারুণ মার, বল সীমানার বাইরেই গিয়ে পড়ল!", emotion: "excited" }],
+  wicket: [{ text: "ইশ্, ব্যাটিং দলের জন্য বড় ধাক্কা... উইকেটটা হারাতে হলো।", emotion: "sad" }, { text: "এটা কী হলো! দারুণ এক বলে ব্যাটারকে ফিরতে হচ্ছে সাজঘরে।", emotion: "sad" }],
+  wide: [{ text: "আহ্, লাইনটা একটু বাইরে... আম্পায়ারের ইশারায় বাড়তি রান।", emotion: "tense" }, { text: "ইশ্, লেগ সাইডে অনেকটা বাইরে চলে গেল, চাপ বাড়ছে।", emotion: "tense" }],
+  noball: [{ text: "নো বল! সঙ্গে ফ্রি হিট... ব্যাটারের সামনে বড় সুযোগ!", emotion: "tense" }, { text: "আহ্, পা পড়েছে দাগের বাইরে... নো বল দিলেন আম্পায়ার।", emotion: "tense" }],
+  over_end: [{ text: "ওভার শেষ... দুই দলই নিজেদের পরিকল্পনা গুছিয়ে নিচ্ছে।", emotion: "calm" }, { text: "এই ওভারে দারুণ লড়াই হলো, এবার পরের ওভারের অপেক্ষা।", emotion: "tense" }],
+  milestone: [{ text: "আহ্, কী দারুণ ইনিংস! এই মাইলফলকটা আত্মবিশ্বাস আরও বাড়াবে।", emotion: "celebration" }, { text: "গ্যালারিতে করতালি! ব্যাটার আজ সত্যিই ছন্দে আছেন।", emotion: "excited" }],
+  discussion: [{ text: "মাঠের এই পরিবেশে প্রতিটি বলেই উত্তেজনা বাড়ছে... দারুণ লড়াই!", emotion: "calm" }, { text: "দুই দলের লড়াই জমে উঠেছে, এখন ছোট সিদ্ধান্তও বড় হয়ে দেখা দেবে।", emotion: "calm" }],
+  innings_break: [{ text: "ইনিংসের বিরতি... দুই দলই এবার নতুন পরিকল্পনা নিয়ে ফিরবে।", emotion: "calm" }, { text: "এবার লক্ষ্য তাড়া করার পালা, ম্যাচের রোমাঞ্চ কিন্তু আরও বাকি!", emotion: "excited" }],
 };
+
+const numberWords: Record<number, string> = { 0: "শূন্য", 1: "এক", 2: "দুই", 3: "তিন", 4: "চার", 5: "পাঁচ", 6: "ছয়", 7: "সাত", 8: "আট", 9: "নয়", 10: "দশ", 11: "এগারো", 12: "বারো", 13: "তেরো", 14: "চৌদ্দ", 15: "পনেরো", 16: "ষোলো", 17: "সতেরো", 18: "আঠারো", 19: "উনিশ", 20: "বিশ", 21: "একুশ", 22: "বাইশ", 23: "তেইশ", 24: "চব্বিশ", 25: "পঁচিশ", 26: "ছাব্বিশ", 27: "সাতাশ", 28: "আটাশ", 29: "ঊনত্রিশ", 30: "ত্রিশ", 40: "চল্লিশ", 50: "পঞ্চাশ" };
+
+function formatOversBangla(overs: string | number): string {
+  const normalized = String(overs).trim().replace(/[০-৯]/g, (digit) => String("০১২৩৪৫৬৭৮৯".indexOf(digit)));
+  const [overPart, ballPart = "0"] = normalized.split(".");
+  const overCount = Number.parseInt(overPart ?? "0", 10) || 0;
+  const ballCount = Number.parseInt(ballPart, 10) || 0;
+  const word = (value: number) => numberWords[value] ?? String(value).replace(/[0-9]/g, (digit) => "০১২৩৪৫৬৭৮৯"[Number(digit)] ?? digit);
+  if (ballCount === 0) return `${word(overCount)} ওভার শেষ`;
+  return `${word(overCount)} ওভার ${word(ballCount)} বল`;
+}
+
+function defaultEmotion(eventType: EventType): Emotion {
+  if (eventType === "four") return "excited";
+  if (eventType === "six" || eventType === "milestone") return "celebration";
+  if (eventType === "wicket") return "sad";
+  if (["wide", "noball", "dot"].includes(eventType)) return "tense";
+  return "calm";
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -35,11 +57,13 @@ function cleanLines(value: unknown, eventType: EventType): Line[] {
     try { candidate = JSON.parse(trimmed); } catch { candidate = null; }
   }
   const rows = isRecord(candidate) && Array.isArray(candidate.lines) ? candidate.lines : [];
-  const isDialogue = ["over_end", "wicket", "milestone", "discussion"].includes(eventType);
+  const isDialogue = ["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType);
   const lines = rows.flatMap((row): Line[] => {
     if (!isRecord(row) || typeof row.text !== "string") return [];
     const text = row.text.replace(/[\r\n]+/g, " ").trim().slice(0, 350);
-    return text ? [{ speaker: row.speaker === "expert" ? "expert" : "host", text }] : [];
+    const acceptedEmotions: Emotion[] = ["excited", "sad", "tense", "calm", "celebration"];
+    const emotion = typeof row.emotion === "string" && acceptedEmotions.includes(row.emotion as Emotion) ? row.emotion as Emotion : defaultEmotion(eventType);
+    return text ? [{ speaker: row.speaker === "expert" ? "expert" : "host", text, emotion }] : [];
   }).slice(0, isDialogue ? 2 : 1);
   if (lines.length !== (isDialogue ? 2 : 1)) throw new Error("Invalid commentary response");
   lines[0] = { ...lines[0]!, speaker: "host" };
@@ -50,25 +74,30 @@ function cleanLines(value: unknown, eventType: EventType): Line[] {
 function templateLines(eventType: EventType, body: Record<string, unknown>): Line[] {
   const pool = templates[eventType];
   const chosen = pool[Math.floor(Math.random() * pool.length)]!;
-  const context = typeof body.battingTeam === "string" && typeof body.totalScore === "number"
-    ? ` ${body.battingTeam} ${body.totalScore}/${typeof body.wickets === "number" ? body.wickets : 0}, ${String(body.overs ?? "0.0")} ওভারে।`
+  const context = body.includeScore === true && typeof body.battingTeam === "string" && typeof body.totalScore === "number"
+    ? ` ${body.battingTeam} ${body.totalScore} রানে, ${typeof body.wickets === "number" ? body.wickets : 0} উইকেট হারিয়ে, ${formatOversBangla(String(body.overs ?? "0.0"))}।`
     : "";
-  const first: Line = { speaker: "host", text: `${chosen}${context}` };
-  if (!["over_end", "wicket", "milestone", "discussion"].includes(eventType)) return [first];
+  const first: Line = { speaker: "host", text: `${chosen.text}${context}`, emotion: chosen.emotion };
+  if (!["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType)) return [first];
   const topic = typeof body.topic === "string" ? body.topic : topics[Math.floor(Math.random() * topics.length)]!;
-  return [first, { speaker: "expert", text: eventType === "discussion" ? `${topic} নিয়ে বললে, এই দিকটাই এখন ম্যাচে বড় প্রভাব ফেলতে পারে।` : "এখন দুই দলকেই পরের কয়েকটি বল খুব হিসাব করে খেলতে হবে।" }];
+  const expertText = eventType === "discussion" ? `${topic} নিয়ে বললে, এই দিকটাই এখন ম্যাচে বড় প্রভাব ফেলতে পারে।` : "এখন দুই দলকেই পরের কয়েকটি বল খুব হিসাব করে খেলতে হবে।";
+  const expert: Line = { speaker: "expert", text: expertText, emotion: eventType === "wicket" ? "sad" : "calm" };
+  return [first, expert];
 }
 
-function prosodyFor(eventType: EventType): SpeechProsody {
-  return ["four", "six", "wicket"].includes(eventType) ? { rate: "+10%", pitch: "+4Hz" } : { rate: "+0%", pitch: "+0Hz" };
+function prosodyFor(emotion: Emotion): SpeechProsody {
+  if (emotion === "excited" || emotion === "celebration") return { rate: "+16%", pitch: "+7Hz" };
+  if (emotion === "sad") return { rate: "-8%", pitch: "-5Hz" };
+  if (emotion === "tense") return { rate: "+4%", pitch: "-2Hz" };
+  return { rate: "-2%", pitch: "+0Hz" };
 }
 
-async function synthesizeLine(line: Line, eventType: EventType): Promise<Line> {
+async function synthesizeLine(line: Line): Promise<Line> {
   const tts = new MsEdgeTTS({ connectionTimeoutMs: 7000, synthesisTimeoutMs: 12000 });
   try {
     const voice = line.speaker === "host" ? "bn-BD-PradeepNeural" : "bn-BD-NabanitaNeural";
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(line.text, prosodyFor(eventType));
+    const { audioStream } = tts.toStream(line.text, prosodyFor(line.emotion));
     const chunks: Buffer[] = [];
     for await (const chunk of audioStream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     const audio = Buffer.concat(chunks);
@@ -88,6 +117,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A supported eventType is required" }, { status: 400 });
   }
   const eventType = body.eventType as EventType;
+  const includeScore = body.includeScore === true;
+  const promptBody: Record<string, unknown> = { ...body, includeScore };
+  if (typeof body.overs === "string" || typeof body.overs === "number") promptBody.overs = formatOversBangla(body.overs);
+  if (!includeScore) {
+    delete promptBody.totalScore;
+    delete promptBody.wickets;
+    delete promptBody.overs;
+    delete promptBody.crr;
+  }
   let lines: Line[];
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -99,7 +137,7 @@ export async function POST(request: Request) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: `Return only JSON matching {"lines":[{"speaker":"host|expert","text":"..."}]} . For ${eventType}, return ${["over_end", "wicket", "milestone", "discussion"].includes(eventType) ? "exactly two short lines (Host first, Expert second)" : "exactly one short Host line"}. Discussion topic: ${String(body.topic ?? "")} . Do not repeat these recent lines: ${JSON.stringify(body.recentHistory ?? [])}. Match data: ${JSON.stringify(body)}` }] }],
+          contents: [{ role: "user", parts: [{ text: `Return only JSON matching {"lines":[{"speaker":"host|expert","text":"...","emotion":"excited|sad|tense|calm|celebration"}]} . For ${eventType}, return ${["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType) ? "exactly two short lines (Host first, Expert second)" : "exactly one short Host line"}. Include the correct emotion for every line. includeScore is ${includeScore}. If false, never say the score, wicket count, over or run rate. If true, mention the full score only when it sounds natural. Never put an over decimal in spoken text. Discussion topic: ${String(body.topic ?? "")} . Do not repeat these recent lines: ${JSON.stringify(body.recentHistory ?? [])}. Match data: ${JSON.stringify(promptBody)}` }] }],
           generationConfig: { temperature: 0.85, responseMimeType: "application/json", maxOutputTokens: 300 },
         }),
         signal: AbortSignal.timeout(8000),
@@ -113,6 +151,6 @@ export async function POST(request: Request) {
     }
   }
 
-  const synthesized = await Promise.all(lines.map((line) => synthesizeLine(line, eventType)));
+  const synthesized = await Promise.all(lines.map((line) => synthesizeLine(line)));
   return NextResponse.json({ lines: synthesized, source: apiKey ? "gemini" : "template" });
 }

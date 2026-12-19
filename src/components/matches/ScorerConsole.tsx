@@ -232,8 +232,9 @@ function detailedBowlerFigures(events: ScorerEvent[], playerId: string, ballsPer
   return { legalBalls, runs, wickets, maidens, economy: legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00" };
 }
 
-type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone" | "discussion";
-type CommentaryLine = { speaker: "host" | "expert"; text: string; audioBase64?: string; audioMimeType?: "audio/mpeg" };
+type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone" | "discussion" | "innings_break";
+type CommentaryEmotion = "excited" | "sad" | "tense" | "calm" | "celebration";
+type CommentaryLine = { speaker: "host" | "expert"; text: string; emotion?: CommentaryEmotion; audioBase64?: string; audioMimeType?: "audio/mpeg" };
 const commentaryTopics = ["ব্যাটারের প্রশংসা ও বর্তমান ফর্ম", "বোলারের লাইন, লেংথ ও পরিকল্পনা", "ফিল্ড সেটিং ও ফাঁকা জায়গা খুঁজে নেওয়া", "পিচ, আবহাওয়া ও আউটফিল্ড", "দর্শক, মাঠের পরিবেশ ও ম্যাচের উত্তেজনা", "রান রেট, জুটি ও লক্ষ্য তাড়া করার চাপ"];
 
 export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
@@ -364,7 +365,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     clearCommentaryPlayback();
   }
 
-  function requestCommentary(eventType: CommentaryEventType, score: { total_runs: number; wickets: number; legal_balls: number }, batterRuns = strikerStats.runs, batterBalls = strikerStats.balls, options: { topic?: string; prioritize?: boolean; force?: boolean } = {}): Promise<void> {
+  function requestCommentary(eventType: CommentaryEventType, score: { total_runs: number; wickets: number; legal_balls: number }, batterRuns = strikerStats.runs, batterBalls = strikerStats.balls, options: { topic?: string; prioritize?: boolean; force?: boolean; includeScore?: boolean } = {}): Promise<void> {
     if (!commentaryEnabledRef.current && !options.force) return Promise.resolve();
     if (options.prioritize) prioritizeBallCommentary();
     const generation = commentaryPriorityGeneration.current;
@@ -374,6 +375,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     setCommentaryLoadingCount((count) => count + 1);
     const payload = {
       eventType,
+      includeScore: options.includeScore ?? ["over_end", "wicket", "milestone", "innings_break"].includes(eventType),
       runs: score.total_runs - totals.total_runs,
       totalScore: score.total_runs,
       wickets: score.wickets,
@@ -540,8 +542,11 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
               : (input.runsOffBat ?? 0) === 6 ? "six"
                 : (input.runsOffBat ?? 0) === 4 ? "four"
                   : (input.runsOffBat ?? 0) === 0 ? "dot" : "run";
-      const deliveryCommentary = requestCommentary(commentaryEvent, nextTotals, batterAfterBall.runs, batterAfterBall.balls, { prioritize: true });
-      if (overEnded) void deliveryCommentary.then(() => requestCommentary("over_end", nextTotals, batterAfterBall.runs, batterAfterBall.balls));
+      const deliveryCommentary = requestCommentary(commentaryEvent, nextTotals, batterAfterBall.runs, batterAfterBall.balls, {
+        prioritize: true,
+        includeScore: ["wicket", "milestone"].includes(commentaryEvent) || (!overEnded && isLegal && nextTotals.legal_balls % 4 === 0),
+      });
+      if (overEnded) void deliveryCommentary.then(() => requestCommentary("over_end", nextTotals, batterAfterBall.runs, batterAfterBall.balls, { includeScore: true }));
       let nextStriker: string | null = innings.striker_id;
       let nextNonStriker: string | null = innings.non_striker_id;
       if (oddRuns) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
@@ -673,6 +678,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       if (completeError) throw completeError;
       const { data, error: insertError } = await supabase.from("innings").upsert(nextInnings, { onConflict: "match_id,innings_number" }).select("*").single();
       if (insertError) throw insertError;
+      void requestCommentary("innings_break", totals, strikerStats.runs, strikerStats.balls, { prioritize: true, includeScore: true });
       setInnings(data as unknown as ScorerInnings);
       setEvents([]);
       setError("");

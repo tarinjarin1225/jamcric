@@ -289,6 +289,8 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const commentaryPriorityGeneration = useRef(0);
   const commentaryRequests = useRef(new Set<AbortController>());
   const discussionAbort = useRef<AbortController | null>(null);
+  const isPrefetchingRef = useRef(false);
+  const prefetchRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const discussionTopicIndex = useRef(0);
   const recentLines = useRef<string[]>([]);
   const commentaryEnabledRef = useRef(commentaryEnabled);
@@ -317,6 +319,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       if (generation !== commentaryPlaybackGeneration.current) return;
       const line = commentaryQueue.current.shift();
       setCommentaryPending(commentaryQueue.current.length + (line ? 1 : 0));
+      if (commentaryQueue.current.length <= 1 && commentaryEnabledRef.current) startDiscussionRef.current();
       if (!line) {
         commentaryPlaying.current = false;
         commentaryAudio.current = null;
@@ -395,6 +398,7 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       topic: options.topic,
       recentLines: recentLines.current.slice(-8),
     };
+    if (eventType === "discussion") isPrefetchingRef.current = true;
     return fetch("/api/commentary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Commentary unavailable");
@@ -408,9 +412,14 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
         }
       })
       .catch((requestError: unknown) => {
+        if (eventType === "discussion" && !(requestError instanceof DOMException && requestError.name === "AbortError")) {
+          if (prefetchRetryTimer.current) clearTimeout(prefetchRetryTimer.current);
+          prefetchRetryTimer.current = setTimeout(() => { isPrefetchingRef.current = false; if (commentaryEnabledRef.current) startDiscussionRef.current(); }, 2000);
+        }
         if (!(requestError instanceof DOMException && requestError.name === "AbortError") && generation === commentaryPriorityGeneration.current) setCommentaryLatest("ধারাভাষ্য তৈরি করা যায়নি, একটু পরে আবার চেষ্টা করুন।");
       })
       .finally(() => {
+        if (eventType === "discussion") isPrefetchingRef.current = false;
         commentaryRequests.current.delete(controller);
         if (discussionAbort.current === controller) discussionAbort.current = null;
         setCommentaryLoadingCount((count) => Math.max(0, count - 1));
@@ -1022,17 +1031,15 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const activeMatch = !isMatchComplete && !isInningsComplete && !inningsOverLimit && !battingAllOut && !targetReached;
   const startDiscussionRef = useRef<() => void>(() => undefined);
   startDiscussionRef.current = () => {
+    if (isPrefetchingRef.current || !commentaryEnabledRef.current || !activeMatch) return;
+    isPrefetchingRef.current = true;
     const topic = commentaryTopics[discussionTopicIndex.current % commentaryTopics.length]!;
     discussionTopicIndex.current += 1;
     void requestCommentary("discussion", totals, strikerStats.runs, strikerStats.balls, { topic });
   };
 
   useEffect(() => {
-    if (!commentaryEnabled || !activeMatch || commentaryPending > 0 || commentaryLoadingCount > 0) return;
-    const timer = window.setTimeout(() => {
-      if (commentaryEnabledRef.current && commentaryPending === 0 && commentaryLoadingCount === 0) startDiscussionRef.current();
-    }, 11000);
-    return () => window.clearTimeout(timer);
+    if (commentaryEnabled && activeMatch && commentaryPending <= 1 && commentaryLoadingCount === 0) startDiscussionRef.current();
   }, [commentaryEnabled, activeMatch, commentaryPending, commentaryLoadingCount]);
 
   function toggleCommentary() {

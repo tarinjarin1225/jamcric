@@ -13,6 +13,18 @@ type Line = { speaker: Speaker; text: string; emotion: Emotion; audioBase64?: st
 type SpeechProsody = { rate: string; pitch: string };
 type EdgeProsody = SpeechProsody & { volume: string };
 
+function transliterateLatinToBangla(text: string): string {
+  const known: Record<string, string> = { rubel: "রুবেল", talha: "তালহা", mahfuz: "মাহফুজ", jamil: "জামিল", adnan: "আদনান", manik: "মানিক", kamrul: "কামরুল", junayed: "জুনায়েদ", shakil: "শাকিল", boundary: "বাউন্ডারি", six: "ছক্কা", wicket: "উইকেট", yorker: "ইয়র্কার", host: "হোস্ট", expert: "বিশেষজ্ঞ" };
+  return text.replace(/[A-Za-z]+/g, (word) => {
+    const lower = word.toLowerCase(); if (known[lower]) return known[lower]!;
+    const digraphs: Record<string, string> = { kh: "খ", gh: "ঘ", ch: "ছ", sh: "শ", th: "থ", ph: "ফ", bh: "ভ", dh: "ধ", jh: "ঝ", ng: "ং" };
+    let value = lower.replace(/kh|gh|ch|sh|th|ph|bh|dh|jh|ng/g, (part) => digraphs[part]!);
+    const chars: Record<string, string> = { a: "আ", b: "ব", c: "ক", d: "ড", e: "ে", f: "ফ", g: "গ", h: "হ", i: "ি", j: "জ", k: "ক", l: "ল", m: "ম", n: "ন", o: "ো", p: "প", q: "ক", r: "র", s: "স", t: "ট", u: "ু", v: "ভ", w: "ও", x: "ক্স", y: "য়", z: "জ" };
+    value = value.replace(/[a-z]/g, (char) => chars[char] ?? "");
+    return value;
+  });
+}
+
 function pcmToWav(pcm: Buffer): Buffer {
   const header = Buffer.alloc(44);
   header.write("RIFF", 0); header.writeUInt32LE(36 + pcm.length, 4); header.write("WAVE", 8);
@@ -93,16 +105,17 @@ function cleanLines(value: unknown, eventType: EventType): Line[] {
   }
   const rows = isRecord(candidate) && Array.isArray(candidate.lines) ? candidate.lines : [];
   const isDialogue = ["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType);
+  const expectedCount = eventType === "discussion" ? 4 : isDialogue ? 2 : 1;
   const lines = rows.flatMap((row): Line[] => {
     if (!isRecord(row) || typeof row.text !== "string") return [];
     const text = row.text.replace(/[\r\n]+/g, " ").trim().slice(0, 350);
     const acceptedEmotions: Emotion[] = ["excited", "sad", "tense", "calm", "celebration"];
     const emotion = typeof row.emotion === "string" && acceptedEmotions.includes(row.emotion as Emotion) ? row.emotion as Emotion : defaultEmotion(eventType);
     return text ? [{ speaker: row.speaker === "expert" ? "expert" : "host", text, emotion }] : [];
-  }).slice(0, isDialogue ? 2 : 1);
-  if (lines.length !== (isDialogue ? 2 : 1)) throw new Error("Invalid commentary response");
+  }).slice(0, expectedCount);
+  if (lines.length !== expectedCount) throw new Error("Invalid commentary response");
   lines[0] = { ...lines[0]!, speaker: "host" };
-  if (isDialogue) lines[1] = { ...lines[1]!, speaker: "expert" };
+  if (isDialogue) lines.forEach((line, index) => { line.speaker = index % 2 === 0 ? "host" : "expert"; });
   return lines;
 }
 
@@ -188,15 +201,15 @@ export async function POST(request: Request) {
   } else {
     try {
       const scriptModel = process.env.GEMINI_SCRIPT_MODEL || "gemini-3.5-flash-lite";
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(scriptModel)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(scriptModel)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: `Return only JSON matching {"lines":[{"speaker":"Host|Expert","text":"...","emotion":"celebration|excited|sad|tense|frustrated|calm"}]}. Write deeply expressive conversational Bangladeshi Bengali cricket commentary: Host energetic play-by-play, Expert warm emotional analysis. For ${eventType}, return ${["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType) ? "exactly two short lines (Host first, Expert second)" : "exactly one short Host line"}. Always naturally mention real strikerName and/or bowlerName on boundaries, sixes, wickets, and key runs. Never repeat sentence starters, phrases, or structures from recentLines: ${JSON.stringify(body.recentLines ?? [])}. Make fresh reactions for 1, 2, 3, 4, 6, dot, wide, noball, wicket, discussion; vary gap placement, hard running, fielder chase, bowling line, pitch/weather, crowd hype. Use spoken cues and pauses: ওয়াও!, অবিশ্বাস্য!, আহ্, কী দারুণ!, ইশ্, একটুর জন্য!, চমৎকার!, এটা কী হলো! includeScore is ${includeScore}; only mention total score when true. Never write decimal overs such as 2.2; say them in words such as দুই ওভার দুই বল. Discussion topic: ${String(body.topic ?? "")}. Match data: ${JSON.stringify(promptBody)}` }] }],
-          generationConfig: { temperature: 1.0, responseMimeType: "application/json", maxOutputTokens: 300 },
+          contents: [{ role: "user", parts: [{ text: `Return JSON lines with speaker, text, emotion. NEVER output Latin letters; transliterate all names and cricket terms into Bangla script. Expressive conversational Bangladeshi Bengali: Host energetic play-by-play, Expert warm emotional analysis. For ${eventType}, return ${eventType === "discussion" ? "exactly four short alternating Host, Expert, Host, Expert lines" : ["over_end", "wicket", "milestone", "innings_break"].includes(eventType) ? "exactly two short Host then Expert lines" : "one short Host line"}. Mention strikerName and/or bowlerName naturally on boundaries, sixes, wickets, key runs. Never repeat starters, phrases, structures from recentLines ${JSON.stringify(body.recentLines ?? [])}. Vary placement, hard running, fielder chase, bowling line, pitch/weather, crowd. Spoken cues: ওয়াও!, অবিশ্বাস্য!, আহ্ কী দারুণ!, ইশ্ একটুর জন্য!, চমৎকার!, এটা কী হলো! Include total score only if includeScore=${includeScore}. No decimal overs; spell them in words. Match: ${JSON.stringify(promptBody)}` }] }],
+          generationConfig: { temperature: 1.0, responseMimeType: "application/json", maxOutputTokens: 240 },
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(2200),
       });
       if (!response.ok) {
         const detail = (await response.text()).slice(0, 240);
@@ -218,6 +231,7 @@ export async function POST(request: Request) {
   if (names.length && ["four", "six", "wicket", "dot", "wide", "noball", "milestone"].includes(eventType)) {
     lines = lines.map((line) => names.some((name) => line.text.includes(name)) ? line : { ...line, text: `${names[0]}—${line.text}` });
   }
+  lines = lines.map((line) => ({ ...line, text: transliterateLatinToBangla(line.text) }));
   const synthesized = await Promise.all(lines.map((line) => synthesizeLine(line)));
   for (const line of synthesized) if (line.debugError) debugErrors.push(line.debugError);
   const ttsEngine = synthesized.some((line) => line.ttsEngine === "edge") ? "edge" : synthesized.some((line) => line.ttsEngine === "gemini") ? "gemini" : "browser";

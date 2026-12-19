@@ -375,12 +375,13 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
     setCommentaryLoadingCount((count) => count + 1);
     const payload = {
       eventType,
-      includeScore: options.includeScore ?? ["over_end", "wicket", "milestone", "innings_break"].includes(eventType),
+      includeScore: options.includeScore ?? (["over_end", "wicket", "milestone", "innings_break"].includes(eventType) || (eventType !== "discussion" && score.legal_balls > 0 && score.legal_balls % 4 === 0)),
       runs: score.total_runs - totals.total_runs,
       totalScore: score.total_runs,
       wickets: score.wickets,
       overs: overText(score.legal_balls, ballsPerOver),
       strikerName: striker?.full_name ?? "Batter",
+      nonStrikerName: nonStriker?.full_name ?? "Batter",
       strikerRuns: batterRuns,
       strikerBalls: batterBalls,
       bowlerName: currentBowler?.full_name ?? "Bowler",

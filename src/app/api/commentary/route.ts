@@ -3,7 +3,7 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 
 export const runtime = "nodejs";
 
-const systemPrompt = "আপনি বাংলাদেশের একটি সরাসরি ক্রিকেট সম্প্রচারের উষ্ণ, প্রাণবন্ত ও অভিজ্ঞ ধারাভাষ্যকার। একদম স্বাভাবিক, আবেগপূর্ণ, মুখে বলার মতো বাংলাদেশি বাংলায় বলুন—যেন সত্যিকারের টিভি সম্প্রচারে দর্শকের সঙ্গে কথা বলছেন, কোনো যান্ত্রিক লেখা পড়ছেন না। স্বাভাবিক বিরতি ও আবেগ বোঝাতে কমা, ... এবং ! ব্যবহার করুন; প্রাসঙ্গিক হলে ‘ওয়াও!’, ‘আহ্, কী দারুণ!’, ‘ইশ্, একটুর জন্য!’, ‘এটা কী হলো!’ বা ‘চমৎকার!’-এর মতো স্বতঃস্ফূর্ত অভিব্যক্তি ব্যবহার করুন, তবে একই কথা বারবার বলবেন না। ক্রিকেটের পরিচিত শব্দও বাংলা হরফে লিখুন। সাধারণ বলে এক বা দুইটি ছোট বাক্য, কথোপকথনে সর্বোচ্চ দুই বা তিনটি ছোট লাইন বলুন। কোনো ইমোজি, মার্কডাউন বা মঞ্চ নির্দেশনা নয়। includeScore false হলে কোনোভাবেই স্কোর, উইকেটের সংখ্যা, ওভার বা রান রেট বলবেন না; শট, বোলিং, প্রতিক্রিয়া ও ম্যাচের আবহে থাকুন। includeScore true হলেই কেবল প্রাসঙ্গিকভাবে স্কোর বলুন। কখনো 2.2 বা ২.২-এর মতো দশমিক ওভার লিখবেন না—সব সময় ‘দুই ওভার দুই বল’-এর মতো কথায় লিখুন। প্রতিটি লাইনে emotion হিসেবে excited, sad, tense, calm অথবা celebration দিন। আলোচনা হলে দেওয়া বিষয় নিয়ে হোস্ট ও বিশেষজ্ঞের আলাদা, স্বাভাবিক মন্তব্য দিন এবং সাম্প্রতিক মন্তব্যের পুনরাবৃত্তি করবেন না।";
+const systemPrompt = "আপনি বাংলাদেশের সরাসরি ক্রিকেট সম্প্রচারের প্রাণবন্ত ধারাভাষ্যকার। স্বাভাবিক, আবেগপূর্ণ spoken Bangladeshi Bengali বলুন; ‘ওয়াও!’, ‘অবিশ্বাস্য!’, ‘আহ্, কী দারুণ!’, ‘ইশ্, কী হয়ে গেল!’, ‘একদম জমে গেছে!’ এবং কমা, !, ... দিয়ে বিরতি স্বাভাবিকভাবে ব্যবহার করুন। সাধারণ বলে সংক্ষিপ্ত থাকুন। boundary, ছক্কা, wicket এবং key ball-এ প্রদত্ত বাস্তব strikerName, nonStrikerName এবং/অথবা bowlerName অবশ্যই স্বাভাবিকভাবে বলুন; নাম বানাবেন না। includeScore false হলে স্কোর, উইকেট সংখ্যা, ওভার বা রান রেট বলবেন না। দশমিক ওভার নয়, কথায় বলুন, যেমন ‘দুই ওভার দুই বল’। প্রতিটি লাইনে emotion excited, sad, tense, calm অথবা celebration দিন। Host ও Expert আলাদা মন্তব্য করবেন, সাম্প্রতিক মন্তব্য পুনরাবৃত্তি করবেন না।";
 const eventTypes = ["dot", "run", "four", "six", "wicket", "wide", "noball", "over_end", "milestone", "discussion", "innings_break"] as const;
 type EventType = typeof eventTypes[number];
 type Speaker = "host" | "expert";
@@ -77,7 +77,9 @@ function templateLines(eventType: EventType, body: Record<string, unknown>): Lin
   const context = body.includeScore === true && typeof body.battingTeam === "string" && typeof body.totalScore === "number"
     ? ` ${body.battingTeam} ${body.totalScore} রানে, ${typeof body.wickets === "number" ? body.wickets : 0} উইকেট হারিয়ে, ${formatOversBangla(String(body.overs ?? "0.0"))}।`
     : "";
-  const first: Line = { speaker: "host", text: `${chosen.text}${context}`, emotion: chosen.emotion };
+  const names = [body.strikerName, body.bowlerName].filter((name): name is string => typeof name === "string" && !!name.trim() && !["Batter", "Bowler"].includes(name.trim()));
+  const namedText = ["four", "six", "wicket", "dot", "wide", "noball"].includes(eventType) && names.length ? `${names[0]}—${chosen.text}` : chosen.text;
+  const first: Line = { speaker: "host", text: `${namedText}${context}`, emotion: chosen.emotion };
   if (!["over_end", "wicket", "milestone", "discussion", "innings_break"].includes(eventType)) return [first];
   const topic = typeof body.topic === "string" ? body.topic : topics[Math.floor(Math.random() * topics.length)]!;
   const expertText = eventType === "discussion" ? `${topic} নিয়ে বললে, এই দিকটাই এখন ম্যাচে বড় প্রভাব ফেলতে পারে।` : "এখন দুই দলকেই পরের কয়েকটি বল খুব হিসাব করে খেলতে হবে।";
@@ -86,9 +88,9 @@ function templateLines(eventType: EventType, body: Record<string, unknown>): Lin
 }
 
 function prosodyFor(emotion: Emotion): SpeechProsody {
-  if (emotion === "excited" || emotion === "celebration") return { rate: "+16%", pitch: "+7Hz" };
-  if (emotion === "sad") return { rate: "-8%", pitch: "-5Hz" };
-  if (emotion === "tense") return { rate: "+4%", pitch: "-2Hz" };
+  if (emotion === "excited" || emotion === "celebration") return { rate: "+18%", pitch: "+8Hz" };
+  if (emotion === "sad") return { rate: "-10%", pitch: "-6Hz" };
+  if (emotion === "tense") return { rate: "+5%", pitch: "-2Hz" };
   return { rate: "-2%", pitch: "+0Hz" };
 }
 
@@ -151,6 +153,10 @@ export async function POST(request: Request) {
     }
   }
 
+  const names = [body.strikerName, body.nonStrikerName, body.bowlerName].filter((name): name is string => typeof name === "string" && !!name.trim());
+  if (names.length && ["four", "six", "wicket", "dot", "wide", "noball", "milestone"].includes(eventType)) {
+    lines = lines.map((line) => names.some((name) => line.text.includes(name)) ? line : { ...line, text: `${names[0]}—${line.text}` });
+  }
   const synthesized = await Promise.all(lines.map((line) => synthesizeLine(line)));
   return NextResponse.json({ lines: synthesized, source: apiKey ? "gemini" : "template" });
 }

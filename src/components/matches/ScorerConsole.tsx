@@ -232,8 +232,9 @@ function detailedBowlerFigures(events: ScorerEvent[], playerId: string, ballsPer
   return { legalBalls, runs, wickets, maidens, economy: legalBalls ? (runs * ballsPerOver / legalBalls).toFixed(2) : "0.00" };
 }
 
-type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone";
-type CommentaryLine = { speaker: "host" | "expert"; text: string; audioBase64?: string };
+type CommentaryEventType = "dot" | "run" | "four" | "six" | "wicket" | "wide" | "noball" | "over_end" | "milestone" | "discussion";
+type CommentaryLine = { speaker: "host" | "expert"; text: string; audioBase64?: string; audioMimeType?: "audio/mpeg" };
+const commentaryTopics = ["ব্যাটারের প্রশংসা ও বর্তমান ফর্ম", "বোলারের লাইন, লেংথ ও পরিকল্পনা", "ফিল্ড সেটিং ও ফাঁকা জায়গা খুঁজে নেওয়া", "পিচ, আবহাওয়া ও আউটফিল্ড", "দর্শক, মাঠের পরিবেশ ও ম্যাচের উত্তেজনা", "রান রেট, জুটি ও লক্ষ্য তাড়া করার চাপ"];
 
 export default function ScorerConsole({ match: initialMatch, innings: initialInnings, teamA: initialTeamA, teamB: initialTeamB, initialEvents, userId, canControl }: ScorerConsoleProps) {
   const router = useRouter();
@@ -276,46 +277,101 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const [commentaryVolume, setCommentaryVolume] = useState(0.8);
   const [commentaryLatest, setCommentaryLatest] = useState("");
   const [commentaryPending, setCommentaryPending] = useState(0);
+  const [commentaryLoadingCount, setCommentaryLoadingCount] = useState(0);
   const commentaryQueue = useRef<Array<CommentaryLine & { eventType?: CommentaryEventType }>>([]);
   const commentaryPlaying = useRef(false);
   const commentaryVolumeRef = useRef(commentaryVolume);
-  const commentaryRequestChain = useRef<Promise<void>>(Promise.resolve());
+  const commentaryAudio = useRef<HTMLAudioElement | null>(null);
+  const commentaryPlaybackGeneration = useRef(0);
+  const commentaryPriorityGeneration = useRef(0);
+  const commentaryRequests = useRef(new Set<AbortController>());
+  const discussionAbort = useRef<AbortController | null>(null);
+  const discussionTopicIndex = useRef(0);
+  const discussionHistory = useRef<string[]>([]);
+  const commentaryEnabledRef = useRef(commentaryEnabled);
 
   useEffect(() => { commentaryVolumeRef.current = commentaryVolume; }, [commentaryVolume]);
+  useEffect(() => { commentaryEnabledRef.current = commentaryEnabled; }, [commentaryEnabled]);
 
-  function queueCommentary(lines: CommentaryLine[], eventType?: CommentaryEventType) {
+  function clearCommentaryPlayback() {
+    commentaryPlaybackGeneration.current += 1;
+    commentaryQueue.current = [];
+    commentaryAudio.current?.pause();
+    commentaryAudio.current = null;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    commentaryPlaying.current = false;
+    setCommentaryPending(0);
+  }
+
+  function queueCommentary(lines: CommentaryLine[], eventType?: CommentaryEventType, prioritize = false) {
+    if (prioritize) clearCommentaryPlayback();
     commentaryQueue.current.push(...lines.map((line) => ({ ...line, eventType })));
     setCommentaryPending(commentaryQueue.current.length + (commentaryPlaying.current ? 1 : 0));
     if (commentaryPlaying.current) return;
     commentaryPlaying.current = true;
+    const generation = commentaryPlaybackGeneration.current;
     const playNext = () => {
+      if (generation !== commentaryPlaybackGeneration.current) return;
       const line = commentaryQueue.current.shift();
       setCommentaryPending(commentaryQueue.current.length + (line ? 1 : 0));
       if (!line) {
         commentaryPlaying.current = false;
+        commentaryAudio.current = null;
         return;
       }
       setCommentaryLatest(`${line.speaker === "host" ? "Host" : "Expert"}: ${line.text}`);
-      if (!("speechSynthesis" in window)) {
-        globalThis.setTimeout(playNext, 10);
-        return;
+      const speakFallback = () => {
+        if (generation !== commentaryPlaybackGeneration.current) return;
+        if (!("speechSynthesis" in window)) { globalThis.setTimeout(playNext, 10); return; }
+        const utterance = new SpeechSynthesisUtterance(line.text);
+        utterance.lang = "bn-BD";
+        utterance.volume = commentaryVolumeRef.current;
+        const voices = window.speechSynthesis.getVoices();
+        const voice = voices.find((item) => item.lang.toLowerCase().startsWith("bn-bd"))
+          ?? voices.find((item) => item.lang.toLowerCase().startsWith("bn-in"));
+        if (voice) utterance.voice = voice;
+        utterance.onend = playNext;
+        utterance.onerror = playNext;
+        window.speechSynthesis.speak(utterance);
+      };
+      if (line.audioBase64) {
+        const audio = new Audio(`data:${line.audioMimeType ?? "audio/mpeg"};base64,${line.audioBase64}`);
+        commentaryAudio.current = audio;
+        audio.volume = commentaryVolumeRef.current;
+        let fallbackStarted = false;
+        const fallbackOnce = () => {
+          if (fallbackStarted || generation !== commentaryPlaybackGeneration.current) return;
+          fallbackStarted = true;
+          audio.pause();
+          speakFallback();
+        };
+        audio.onended = playNext;
+        audio.onerror = fallbackOnce;
+        void audio.play().catch(fallbackOnce);
+      } else {
+        speakFallback();
       }
-      const utterance = new SpeechSynthesisUtterance(line.text);
-      utterance.lang = "bn-BD";
-      utterance.volume = commentaryVolumeRef.current;
-      if (["four", "six", "wicket"].includes(line.eventType ?? "")) { utterance.rate = 1.12; utterance.pitch = 1.06; }
-      const voiceNeedle = line.speaker === "host" ? "pradeep" : "nabanita";
-      const voice = window.speechSynthesis.getVoices().find((item) => item.name.toLowerCase().includes(voiceNeedle) || item.voiceURI.toLowerCase().includes(voiceNeedle));
-      if (voice) utterance.voice = voice;
-      utterance.onend = playNext;
-      utterance.onerror = playNext;
-      window.speechSynthesis.speak(utterance);
     };
     playNext();
   }
 
-  function requestCommentary(eventType: CommentaryEventType, score: { total_runs: number; wickets: number; legal_balls: number }, batterRuns = strikerStats.runs, batterBalls = strikerStats.balls) {
-    if (!commentaryEnabled) return;
+  function prioritizeBallCommentary() {
+    commentaryPriorityGeneration.current += 1;
+    discussionAbort.current?.abort();
+    discussionAbort.current = null;
+    commentaryRequests.current.forEach((controller) => controller.abort());
+    commentaryRequests.current.clear();
+    clearCommentaryPlayback();
+  }
+
+  function requestCommentary(eventType: CommentaryEventType, score: { total_runs: number; wickets: number; legal_balls: number }, batterRuns = strikerStats.runs, batterBalls = strikerStats.balls, options: { topic?: string; prioritize?: boolean; force?: boolean } = {}): Promise<void> {
+    if (!commentaryEnabledRef.current && !options.force) return Promise.resolve();
+    if (options.prioritize) prioritizeBallCommentary();
+    const generation = commentaryPriorityGeneration.current;
+    const controller = new AbortController();
+    commentaryRequests.current.add(controller);
+    if (eventType === "discussion") discussionAbort.current = controller;
+    setCommentaryLoadingCount((count) => count + 1);
     const payload = {
       eventType,
       runs: score.total_runs - totals.total_runs,
@@ -331,21 +387,32 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
       bowlingTeam: bowlingTeam.name,
       target,
       crr: score.legal_balls > 0 ? (score.total_runs * ballsPerOver / score.legal_balls).toFixed(2) : "0.00",
+      topic: options.topic,
+      recentHistory: discussionHistory.current.slice(-8),
     };
-    commentaryRequestChain.current = commentaryRequestChain.current.then(async () => {
-      try {
-        const response = await fetch("/api/commentary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    return fetch("/api/commentary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal })
+      .then(async (response) => {
         if (!response.ok) throw new Error("Commentary unavailable");
         const result = await response.json() as { lines?: CommentaryLine[] };
-        if (Array.isArray(result.lines)) queueCommentary(result.lines, eventType);
-      } catch {
-        setCommentaryLatest("Commentary could not be generated. Try again shortly.");
-      }
-    });
+        if (generation !== commentaryPriorityGeneration.current || (!commentaryEnabledRef.current && !options.force)) return;
+        if (Array.isArray(result.lines)) {
+          discussionHistory.current.push(...result.lines.map((line) => line.text));
+          discussionHistory.current = discussionHistory.current.slice(-12);
+          queueCommentary(result.lines, eventType);
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (!(requestError instanceof DOMException && requestError.name === "AbortError") && generation === commentaryPriorityGeneration.current) setCommentaryLatest("ধারাভাষ্য তৈরি করা যায়নি, একটু পরে আবার চেষ্টা করুন।");
+      })
+      .finally(() => {
+        commentaryRequests.current.delete(controller);
+        if (discussionAbort.current === controller) discussionAbort.current = null;
+        setCommentaryLoadingCount((count) => Math.max(0, count - 1));
+      });
   }
 
   function testCommentaryVoice() {
-    queueCommentary([{ speaker: "host", text: "স্বাগতম JamCric live commentary-te, ekhon match-er action shuru hok!" }]);
+    void requestCommentary("discussion", totals, strikerStats.runs, strikerStats.balls, { topic: "মাঠের পরিবেশ ও ক্রিকেট ধারাভাষ্যের কণ্ঠ পরীক্ষা", prioritize: true, force: true });
   }
 
   useEffect(() => {
@@ -473,8 +540,8 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
               : (input.runsOffBat ?? 0) === 6 ? "six"
                 : (input.runsOffBat ?? 0) === 4 ? "four"
                   : (input.runsOffBat ?? 0) === 0 ? "dot" : "run";
-      requestCommentary(commentaryEvent, nextTotals, batterAfterBall.runs, batterAfterBall.balls);
-      if (overEnded) requestCommentary("over_end", nextTotals, batterAfterBall.runs, batterAfterBall.balls);
+      const deliveryCommentary = requestCommentary(commentaryEvent, nextTotals, batterAfterBall.runs, batterAfterBall.balls, { prioritize: true });
+      if (overEnded) void deliveryCommentary.then(() => requestCommentary("over_end", nextTotals, batterAfterBall.runs, batterAfterBall.balls));
       let nextStriker: string | null = innings.striker_id;
       let nextNonStriker: string | null = innings.non_striker_id;
       if (oddRuns) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
@@ -942,6 +1009,35 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
   const battingAllOut = battingPlayers.length >= 2 && totals.wickets >= battingPlayers.length - 1;
   const targetReached = target !== null && totals.total_runs >= target;
   const canScore = canControl && !busy && !isMatchComplete && !isInningsComplete && !inningsOverLimit && !battingAllOut && !targetReached;
+  const activeMatch = !isMatchComplete && !isInningsComplete && !inningsOverLimit && !battingAllOut && !targetReached;
+  const startDiscussionRef = useRef<() => void>(() => undefined);
+  startDiscussionRef.current = () => {
+    const topic = commentaryTopics[discussionTopicIndex.current % commentaryTopics.length]!;
+    discussionTopicIndex.current += 1;
+    void requestCommentary("discussion", totals, strikerStats.runs, strikerStats.balls, { topic });
+  };
+
+  useEffect(() => {
+    if (!commentaryEnabled || !activeMatch || commentaryPending > 0 || commentaryLoadingCount > 0) return;
+    const timer = window.setTimeout(() => {
+      if (commentaryEnabledRef.current && commentaryPending === 0 && commentaryLoadingCount === 0) startDiscussionRef.current();
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [commentaryEnabled, activeMatch, commentaryPending, commentaryLoadingCount]);
+
+  function toggleCommentary() {
+    if (commentaryEnabled) {
+      commentaryEnabledRef.current = false;
+      commentaryPriorityGeneration.current += 1;
+      commentaryRequests.current.forEach((controller) => controller.abort());
+      commentaryRequests.current.clear();
+      discussionAbort.current = null;
+      clearCommentaryPlayback();
+    } else {
+      commentaryEnabledRef.current = true;
+    }
+    setCommentaryEnabled((enabled) => !enabled);
+  }
 
   return (
     <main className="mx-auto min-h-[calc(100dvh-6rem)] max-w-lg space-y-3 pb-4">
@@ -983,11 +1079,11 @@ export default function ScorerConsole({ match: initialMatch, innings: initialInn
 
       {canControl && <section className="rounded-xl border border-emerald-300/20 bg-[#111a2b] p-3" aria-label="AI Live Commentary">
         <div className="flex items-center justify-between gap-3">
-          <div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-emerald-300">AI Live Commentary</p><p className="mt-0.5 text-[10px] text-slate-500">{commentaryPending ? `${commentaryPending} line${commentaryPending === 1 ? "" : "s"} in queue` : "Banglish · Host + Expert"}</p></div>
-          <button type="button" role="switch" aria-checked={commentaryEnabled} onClick={() => setCommentaryEnabled((enabled) => !enabled)} className={`min-h-9 rounded-lg border px-3 text-xs font-black transition ${commentaryEnabled ? "border-emerald-300/40 bg-emerald-400/15 text-emerald-200" : "border-white/10 bg-white/[0.03] text-slate-400"}`}>{commentaryEnabled ? "ON" : "OFF"}</button>
+          <div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-emerald-300">AI Live Commentary</p><p className="mt-0.5 text-[10px] text-slate-500">{commentaryPending ? `${commentaryPending} line${commentaryPending === 1 ? "" : "s"} in queue` : "বাংলা · Host + Expert"}</p></div>
+          <button type="button" role="switch" aria-checked={commentaryEnabled} onClick={toggleCommentary} className={`min-h-9 rounded-lg border px-3 text-xs font-black transition ${commentaryEnabled ? "border-emerald-300/40 bg-emerald-400/15 text-emerald-200" : "border-white/10 bg-white/[0.03] text-slate-400"}`}>{commentaryEnabled ? "ON" : "OFF"}</button>
         </div>
         <div className="mt-3 flex items-center gap-3">
-          <label className="flex min-w-0 flex-1 items-center gap-2 text-[10px] font-semibold text-slate-400">Volume<input aria-label="Commentary volume" type="range" min="0" max="1" step="0.05" value={commentaryVolume} onChange={(event) => setCommentaryVolume(Number(event.target.value))} className="min-w-0 flex-1 accent-emerald-400"/><span className="w-8 text-right tabular-nums">{Math.round(commentaryVolume * 100)}%</span></label>
+          <label className="flex min-w-0 flex-1 items-center gap-2 text-[10px] font-semibold text-slate-400">Volume<input aria-label="Commentary volume" type="range" min="0" max="1" step="0.05" value={commentaryVolume} onChange={(event) => { const volume = Number(event.target.value); setCommentaryVolume(volume); commentaryVolumeRef.current = volume; if (commentaryAudio.current) commentaryAudio.current.volume = volume; }} className="min-w-0 flex-1 accent-emerald-400"/><span className="w-8 text-right tabular-nums">{Math.round(commentaryVolume * 100)}%</span></label>
           <button type="button" onClick={testCommentaryVoice} className="min-h-9 shrink-0 rounded-lg border border-amber-300/20 bg-amber-300/[0.08] px-3 text-[10px] font-black text-amber-100">Test Voice</button>
         </div>
         <p aria-live="polite" className="mt-3 min-h-10 rounded-lg border border-white/[0.06] bg-[#0B1120] px-3 py-2 text-xs leading-5 text-slate-300">{commentaryLatest || "Latest commentary will appear here when enabled."}</p>

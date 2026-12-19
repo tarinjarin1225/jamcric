@@ -187,7 +187,8 @@ export async function POST(request: Request) {
     lines = templateLines(eventType, body);
   } else {
     try {
-      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      const scriptModel = process.env.GEMINI_SCRIPT_MODEL || "gemini-3.5-flash-lite";
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(scriptModel)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
